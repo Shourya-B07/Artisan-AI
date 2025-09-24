@@ -155,5 +155,3 @@ artisan-ai/
 - The open-source community for amazing tools and libraries
 
 ---
-
-**Made with ❤️ by [Jayansh Jain](https://github.com/Jayansh21)**
