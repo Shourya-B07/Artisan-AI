@@ -24,6 +24,7 @@ import MarketIntelligence from './intelligence/MarketIntelligence';
 import SmartNetworking from './networking/CommunicationTemplates';
 import BusinessAutomation from './automation/BusinessAutomation';
 import {StorytellingDashboard} from './storytelling/StorytellingDashboard';
+import { api } from '../services/api';
 
 // Export TabId type for use in other components
 export type TabId = 'market-expansion' | 'market-intelligence' | 'smart-networking' | 'business-automation' | 'storytelling';
@@ -64,86 +65,25 @@ const MarketExpansion: React.FC = () => {
 
     setIsAnalyzing(true);
     
-    // Simulate analysis time
-    setTimeout(() => {
-      // Mock data - in real implementation, this would come from your API
-      const mockMarketData = {
-        marketSize: '₹65L annually',
-        competition: 'Medium (12 active sellers)',
-        demand: 'High (78% year-on-year growth)',
-        culturalFit: 87,
-        pricePoint: '₹2,500 - ₹8,500',
-        seasonality: 'Peak: Oct-Mar (Wedding season)',
-        localPartners: 34,
-        distributionChannels: 12,
-        marketEntry: '6-8 weeks estimated',
-        investmentNeeded: '₹25,000 - ₹50,000'
-      };
+    try {
+      const response = await api.post('/market/analyze', {
+        sourceState,
+        targetState,
+        product
+      });
 
-      const mockExpansionPlan = {
-        phase1: {
-          title: "Market Research & Local Partnerships",
-          duration: "2-3 weeks",
-          actions: [
-            `Connect with 5 local boutique owners in ${targetState}`,
-            "Partner with 2 wedding planners in the region",
-            "Establish relationships with textile retailers"
-          ],
-          aiGeneratedContacts: [
-            {
-              name: "Sunita Boutique",
-              owner: "Sunita Sharma", 
-              phone: "+91-9876543210",
-              location: "Rajpur Road, Dehradun",
-              specialty: "Bridal wear",
-              aiScore: 94,
-              reason: "High customer rating, specializes in South Indian textiles"
-            },
-            {
-              name: "Mountain Wedding Planners",
-              owner: "Rajesh Thakur",
-              phone: "+91-9876543211", 
-              location: "Haridwar",
-              specialty: "Destination weddings",
-              aiScore: 88,
-              reason: "Plans 200+ weddings annually, client base appreciates traditional wear"
-            }
-          ]
-        },
-        phase2: {
-          title: "Cultural Adaptation & Product Localization",
-          duration: "3-4 weeks", 
-          actions: [
-            `Adapt ${product} styles for ${targetState} climate preferences`,
-            "Create regional fusion designs",
-            "Develop climate-appropriate fabric combinations"
-          ],
-          aiInsights: [
-            `${targetState} customers prefer specific fabric weights`,
-            "Local preference for colors that match regional aesthetics",
-            "Demand for traditional items with regional motifs"
-          ]
-        },
-        phase3: {
-          title: "Marketing & Brand Positioning",
-          duration: "4-6 weeks",
-          actions: [
-            "Launch regional heritage campaign",
-            "Partner with local influencers and cultural centers",
-            "Organize exclusive showcases during regional festivals"
-          ],
-          marketingChannels: [
-            "WhatsApp Business groups (15 identified)",
-            "Local Facebook communities (8 groups, 45K members)",
-            "Temple and cultural event sponsorships"
-          ]
-        }
-      };
-
-      setMarketData(mockMarketData);
-      setExpansionPlan(mockExpansionPlan);
+      if (response.data.success) {
+        setMarketData(response.data.data.marketData);
+        setExpansionPlan(response.data.data.expansionPlan);
+      } else {
+        throw new Error(response.data.message || 'Analysis failed');
+      }
+    } catch (error: any) {
+      console.error('Market analysis failed:', error);
+      alert(error.response?.data?.error?.message || error.message || 'Failed to analyze market. Please try again.');
+    } finally {
       setIsAnalyzing(false);
-    }, 3000);
+    }
   };
 
   const resetAnalysis = () => {

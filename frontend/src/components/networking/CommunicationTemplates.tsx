@@ -1,6 +1,6 @@
-// frontend/src/components/networking/SmartNetworking.tsx
 import React, { useState, useEffect } from 'react';
 import { Users, MapPin, Phone, Star, Clock, MessageSquare, Search, Filter, Send, Mail, ExternalLink } from 'lucide-react';
+import { api } from '../../services/api';
 
 interface Contact {
   id: number;
@@ -33,122 +33,51 @@ interface CommunicationTemplate {
 const SmartNetworking: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'discovery' | 'contacts' | 'templates' | 'communication'>('discovery');
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedRegion, setSelectedRegion] = useState('all');
-  const [selectedType, setSelectedType] = useState('all');
+  const [selectedRegion, setSelectedRegion] = useState('uttarakhand');
+  const [selectedType, setSelectedType] = useState('retailer');
+  const [selectedProduct, setSelectedProduct] = useState('Dhokra Art');
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [filteredContacts, setFilteredContacts] = useState<Contact[]>([]);
   const [templates, setTemplates] = useState<CommunicationTemplate[]>([]);
   const [loading, setLoading] = useState(false);
   const [selectedContact, setSelectedContact] = useState<Contact | null>(null);
   const [selectedTemplate, setSelectedTemplate] = useState<CommunicationTemplate | null>(null);
+  const [messageStatus, setMessageStatus] = useState<'idle' | 'sent' | 'draft' | 'sending'>('idle');
+  const [isSaving, setIsSaving] = useState(false);
+  const [drafts, setDrafts] = useState<any[]>([]);
+  const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
+  const [messageSubject, setMessageSubject] = useState('');
+  const [messageContent, setMessageContent] = useState('');
 
   useEffect(() => {
+    // Initial fetch of templates or existing network
     fetchNetworkingData();
+    fetchDrafts();
   }, []);
+
+  const fetchDrafts = async () => {
+    try {
+      const response = await api.get('/messages');
+      if (response.data.success) {
+        setDrafts(response.data.data.filter((m: any) => m.status === 'draft'));
+      }
+    } catch (error) {
+      console.error('Failed to fetch drafts:', error);
+    }
+  };
 
   useEffect(() => {
     filterContacts();
-  }, [searchQuery, selectedRegion, selectedType, contacts]);
+  }, [contacts, searchQuery, selectedRegion, selectedType]);
 
   const fetchNetworkingData = async () => {
-    setLoading(true);
-    
-    // Simulate API call
-    setTimeout(() => {
-      setContacts([
-        {
-          id: 1,
-          name: "Sunita Boutique",
-          owner: "Sunita Sharma",
-          phone: "+91-9876543210",
-          email: "sunita@sunitaboutique.com",
-          location: "Rajpur Road, Dehradun",
-          specialty: "Bridal wear & South Indian textiles",
-          aiScore: 94,
-          reason: "High customer rating, specializes in South Indian textiles, 150+ wedding orders annually",
-          type: "retailer",
-          compatibility: 94,
-          bestTime: "10-12 AM",
-          language: "Hindi, English",
-          approach: "Cultural heritage storytelling with quality emphasis",
-          status: "new"
-        },
-        {
-          id: 2,
-          name: "Mountain Wedding Planners",
-          owner: "Rajesh Thakur",
-          phone: "+91-9876543211",
-          email: "rajesh@mountainweddings.com",
-          location: "Haridwar, Uttarakhand",
-          specialty: "Destination weddings & event planning",
-          aiScore: 88,
-          reason: "Plans 200+ weddings annually, client base appreciates traditional wear",
-          type: "wedding-planner",
-          compatibility: 88,
-          bestTime: "2-4 PM",
-          language: "Hindi, English, Garhwali",
-          approach: "Partnership proposal with exclusive collection showcase",
-          status: "contacted"
-        },
-        {
-          id: 3,
-          name: "Himalayan Textiles Hub",
-          owner: "Mohan Rawat",
-          phone: "+91-9876543212",
-          email: "mohan@himalayantextiles.com",
-          location: "Mall Road, Dehradun",
-          specialty: "Premium textiles & wholesale distribution",
-          aiScore: 96,
-          reason: "Largest textile distributor in region, 15+ years experience, 50+ retail network",
-          type: "distributor",
-          compatibility: 96,
-          bestTime: "Evening 6-8 PM",
-          language: "Hindi, English, Punjabi",
-          approach: "Volume partnership with regional exclusivity",
-          status: "responded"
-        },
-        {
-          id: 4,
-          name: "Dev Bhoomi Distributors",
-          owner: "Priya Bhatt",
-          phone: "+91-9876543213",
-          email: "priya@devbhoomidist.com",
-          location: "Rishikesh, Uttarakhand",
-          specialty: "Regional distribution & retail partnerships",
-          aiScore: 89,
-          reason: "Distributes to 50+ retailers across Uttarakhand hill stations",
-          type: "distributor",
-          compatibility: 89,
-          bestTime: "10-12 AM",
-          language: "Hindi, Garhwali",
-          approach: "Regional partnership with festival collection focus",
-          status: "meeting-scheduled"
-        },
-        {
-          id: 5,
-          name: "Cultural Heritage Blogger",
-          owner: "Ananya Joshi",
-          phone: "+91-9876543214",
-          email: "ananya@heritagetrends.com",
-          location: "Mussoorie, Uttarakhand",
-          specialty: "Cultural fashion & lifestyle content",
-          aiScore: 82,
-          reason: "50K+ followers interested in traditional fashion, high engagement rate",
-          type: "influencer",
-          compatibility: 82,
-          bestTime: "Evening 7-9 PM",
-          language: "Hindi, English",
-          approach: "Collaboration for authentic cultural storytelling",
-          status: "new"
-        }
-      ]);
-
-      setTemplates([
-        {
-          id: 1,
-          name: "Cultural Introduction",
-          subject: "Bringing South Indian Heritage to {Region} - Partnership Opportunity",
-          content: `Namaste {OwnerName},
+    // This could fetch saved contacts and templates
+    setTemplates([
+      {
+        id: 1,
+        name: "Cultural Introduction",
+        subject: "Bringing South Indian Heritage to {Region} - Partnership Opportunity",
+        content: `Namaste {OwnerName},
 
 I hope this message finds you well. I am {YourName} from {YourBusiness}, and I specialize in authentic South Indian textiles, particularly {YourSpecialty}.
 
@@ -166,14 +95,14 @@ Would you be available for a brief conversation this week? I'm confident we can 
 Warm regards,
 {YourName}
 {YourContact}`,
-          type: "introduction",
-          language: "english"
-        },
-        {
-          id: 2,
-          name: "Hindi Introduction",
-          subject: "दक्षिण भारतीय पारंपरिक वस्त्र - साझेदारी का प्रस्ताव",
-          content: `नमस्कार {OwnerName} जी,
+        type: "introduction",
+        language: "english"
+      },
+      {
+        id: 2,
+        name: "Hindi Introduction",
+        subject: "दक्षिण भारतीय पारंपरिक वस्त्र - साझेदारी का प्रस्ताव",
+        content: `नमस्कार {OwnerName} जी,
 
 मैं {YourName} हूं और दक्षिण भारतीय पारंपरिक वस्त्रों का व्यवसाय करता हूं। आपकी दुकान {BusinessName} की {Region} में बहुत अच्छी प्रतिष्ठा है।
 
@@ -187,70 +116,36 @@ Warm regards,
 आपका शुभचिंतक,
 {YourName}
 {YourContact}`,
-          type: "introduction",
-          language: "hindi"
-        },
-        {
-          id: 3,
-          name: "Follow-up Message",
-          subject: "Following up on our heritage textile discussion",
-          content: `Dear {OwnerName},
+        type: "introduction",
+        language: "hindi"
+      }
+    ]);
+  };
 
-I hope you're doing well. I wanted to follow up on my previous message regarding our South Indian textile collection.
+  const discoverContacts = async () => {
+    setLoading(true);
+    try {
+      const response = await api.post('/contacts/discover', {
+        region: selectedRegion === 'all' ? 'India' : selectedRegion,
+        type: selectedType === 'all' ? 'retailer' : selectedType,
+        product: selectedProduct
+      });
 
-I understand you're busy, especially during the current season. I wanted to share that we've recently received some stunning new pieces that I think would be perfect for your store:
-
-- Limited edition bridal collection with {Region}-inspired motifs
-- Lightweight silk sarees perfect for the local climate
-- Matching jewelry sets crafted by award-winning artisans
-
-I'm happy to arrange a private viewing at your convenience, or I can send some samples for you to examine. Many retailers in {Region} have seen 30-40% higher margins with our authentic pieces.
-
-Would next week work better for a brief call?
-
-Best regards,
-{YourName}`,
-          type: "follow-up",
-          language: "english"
-        },
-        {
-          id: 4,
-          name: "Partnership Proposal",
-          subject: "Exclusive Partnership Opportunity - {Region} Market",
-          content: `Dear {OwnerName},
-
-After our recent conversation, I'm excited to propose a formal partnership between {YourBusiness} and {BusinessName}.
-
-Partnership Benefits:
-✓ Exclusive territory rights for {Region}
-✓ 25% higher margins than typical textile products  
-✓ Complete marketing support and training
-✓ Flexible inventory with no minimum orders initially
-✓ Cultural adaptation of designs for local preferences
-
-Investment Required: Minimal - we provide initial inventory on consignment
-Timeline: Partnership can begin within 2 weeks
-Support Provided: Training, marketing materials, and ongoing consultation
-
-Our success stories include:
-- 40% increase in premium sales for partners
-- Average customer return rate of 65%
-- Strong word-of-mouth marketing from satisfied customers
-
-I'd love to schedule a detailed discussion about terms and next steps. Are you available this week for a call?
-
-Looking forward to building something special together.
-
-Warm regards,
-{YourName}
-{YourContact}`,
-          type: "partnership",
-          language: "english"
-        }
-      ]);
-
+      if (response.data.success) {
+        const discovered = response.data.data.contacts.map((c: any, index: number) => ({
+          ...c,
+          id: Date.now() + index,
+          status: 'new' as const
+        }));
+        setContacts(discovered);
+        setActiveTab('discovery');
+      }
+    } catch (error) {
+      console.error('Failed to discover contacts:', error);
+      alert('Failed to discover contacts. Please ensure your backend is running.');
+    } finally {
       setLoading(false);
-    }, 1500);
+    }
   };
 
   const filterContacts = () => {
@@ -320,18 +215,137 @@ Warm regards,
     );
   };
 
-  const sendMessage = (contact: Contact, template: CommunicationTemplate) => {
-    // Simulate sending message
-    updateContactStatus(contact.id, 'contacted');
-    alert(`Message sent to ${contact.owner} using template "${template.name}"`);
+  const sendMessage = async (contact: Contact, template: CommunicationTemplate) => {
+    setIsSaving(true);
+    setMessageStatus('sending');
+    try {
+      await api.post('/messages', {
+        contactName: contact.owner,
+        businessName: contact.name,
+        phone: contact.phone,
+        email: contact.email,
+        subject: messageSubject,
+        content: messageContent,
+        status: 'sent'
+      });
+      updateContactStatus(contact.id, 'contacted');
+      setMessageStatus('sent');
+
+      // If we were resuming a draft, delete the old draft after sending
+      if (activeDraftId) {
+        try {
+          await api.delete(`/messages/${activeDraftId}`);
+          setActiveDraftId(null);
+        } catch (delError) {
+          console.error('Failed to delete sent draft:', delError);
+        }
+      }
+
+      fetchDrafts();
+    } catch (error) {
+      console.error('Failed to send message:', error);
+      setMessageStatus('idle');
+      alert('Failed to send message. Please try again.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const saveDraft = async (contact: Contact, template: CommunicationTemplate) => {
+    setIsSaving(true);
+    try {
+      const payload = {
+        contactName: contact.owner,
+        businessName: contact.name,
+        phone: contact.phone,
+        email: contact.email,
+        subject: messageSubject,
+        content: messageContent,
+        status: 'draft'
+      };
+
+      if (activeDraftId) {
+        await api.put(`/messages/${activeDraftId}`, payload);
+      } else {
+        await api.post('/messages', payload);
+      }
+
+      setMessageStatus('draft');
+      fetchDrafts();
+    } catch (error) {
+      console.error('Failed to save draft:', error);
+      alert('Failed to save draft. Please try again.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const initiateMessage = (contact: Contact, template: CommunicationTemplate) => {
+    setSelectedContact(contact);
+    setSelectedTemplate(template);
+    setActiveDraftId(null); // New message, not a resumed draft
+    
+    const initialSubject = template.subject.replace('{Region}', contact.location.split(',')[1]?.trim() || 'your region');
+    const initialContent = template.content
+      .replace('{OwnerName}', contact.owner)
+      .replace('{BusinessName}', contact.name)
+      .replace(/{Region}/g, contact.location.split(',')[1]?.trim() || 'your region')
+      .replace('{YourName}', '[Your Name]')
+      .replace('{YourBusiness}', '[Your Business Name]')
+      .replace('{YourSpecialty}', '[Your Product Specialty]')
+      .replace('{YourContact}', '[Your Contact Information]');
+    
+    setMessageSubject(initialSubject);
+    setMessageContent(initialContent);
+    setActiveTab('communication');
+    setMessageStatus('idle');
+  };
+
+  const resumeDraft = (draft: any) => {
+    // Create a pseudo contact from draft data
+    const pseudoContact: Contact = {
+      id: -1, // Use negative ID for drafts
+      name: draft.businessName,
+      owner: draft.contactName,
+      phone: draft.phone,
+      email: draft.email,
+      location: '', // Drafts might not have full location stored yet
+      specialty: '',
+      aiScore: 0,
+      reason: '',
+      type: 'retailer',
+      status: 'new'
+    };
+    
+    // Create a pseudo template from draft data
+    const pseudoTemplate: CommunicationTemplate = {
+      id: -1,
+      name: 'Saved Draft',
+      subject: draft.subject,
+      content: draft.content,
+      type: 'introduction',
+      language: 'english'
+    };
+    
+    setSelectedContact(pseudoContact);
+    setSelectedTemplate(pseudoTemplate);
+    setMessageSubject(draft.subject);
+    setMessageContent(draft.content);
+    setActiveDraftId(draft._id);
+    setMessageStatus('idle');
+    setActiveTab('communication');
   };
 
   const renderDiscovery = () => (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h3 className="text-lg font-semibold text-gray-800">AI Contact Discovery</h3>
-        <button className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors">
-          Find New Contacts
+        <button 
+          onClick={discoverContacts}
+          disabled={loading}
+          className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50"
+        >
+          {loading ? 'Searching...' : 'Find New Contacts'}
         </button>
       </div>
 
@@ -355,10 +369,15 @@ Warm regards,
             className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
           >
             <option value="all">All Regions</option>
-            <option value="uttarakhand">Uttarakhand</option>
-            <option value="punjab">Punjab</option>
-            <option value="gujarat">Gujarat</option>
-            <option value="maharashtra">Maharashtra</option>
+            {[
+              'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh', 
+              'Goa', 'Gujarat', 'Haryana', 'Himachal Pradesh', 'Jharkhand', 'Karnataka', 
+              'Kerala', 'Madhya Pradesh', 'Maharashtra', 'Manipur', 'Meghalaya', 'Mizoram', 
+              'Nagaland', 'Odisha', 'Punjab', 'Rajasthan', 'Sikkim', 'Tamil Nadu', 
+              'Telangana', 'Tripura', 'Uttar Pradesh', 'Uttarakhand', 'West Bengal'
+            ].map(state => (
+              <option key={state} value={state}>{state}</option>
+            ))}
           </select>
           
           <select
@@ -374,10 +393,17 @@ Warm regards,
             <option value="influencer">Influencers</option>
           </select>
           
-          <button className="flex items-center justify-center px-4 py-2 bg-white border border-gray-300 rounded-lg hover:bg-gray-50">
-            <Filter className="w-4 h-4 mr-2" />
-            More Filters
-          </button>
+          <select
+            value={selectedProduct}
+            onChange={(e) => setSelectedProduct(e.target.value)}
+            className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+          >
+            <option value="Dhokra Art">Dhokra Art</option>
+            <option value="Banarasi Silk">Banarasi Silk</option>
+            <option value="Madhubani Painting">Madhubani Painting</option>
+            <option value="Terracotta">Terracotta</option>
+            <option value="Leather Goods">Leather Goods</option>
+          </select>
         </div>
       </div>
 
@@ -388,8 +414,8 @@ Warm regards,
             <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
             <span className="ml-2 text-gray-600">Finding relevant contacts...</span>
           </div>
-        ) : (
-          filteredContacts.map((contact) => (
+        ) : filteredContacts.length > 0 ? (
+          filteredContacts.map((contact: Contact) => (
             <div key={contact.id} className="bg-white rounded-lg border border-gray-200 p-6 hover:shadow-lg transition-shadow">
               <div className="flex items-start justify-between">
                 <div className="flex items-start space-x-4">
@@ -462,7 +488,10 @@ Warm regards,
               
               <div className="flex items-center space-x-3 mt-4 pt-4 border-t border-gray-200">
                 <button 
-                  onClick={() => setSelectedContact(contact)}
+                  onClick={() => {
+                    const template = selectedTemplate || (templates.length > 0 ? templates[0] : null);
+                    if (template) initiateMessage(contact, template);
+                  }}
                   className="flex items-center space-x-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
                 >
                   <MessageSquare className="w-4 h-4" />
@@ -481,6 +510,21 @@ Warm regards,
               </div>
             </div>
           ))
+        ) : (
+          <div className="bg-gray-50 rounded-lg p-12 text-center">
+            <Search className="w-12 h-12 text-gray-400 mx-auto mb-4" />
+            <h4 className="text-lg font-semibold text-gray-800 mb-2">No Contacts Found</h4>
+            <p className="text-gray-600 mb-6">
+              We couldn't find any contacts in {selectedRegion === 'all' ? 'any region' : selectedRegion} for {selectedProduct}.
+              Try clicking "Find New Contacts" to discover fresh leads.
+            </p>
+            <button 
+              onClick={discoverContacts}
+              className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+            >
+              Find New Contacts
+            </button>
+          </div>
         )}
       </div>
     </div>
@@ -501,12 +545,12 @@ Warm regards,
       {/* Status Summary */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
         {[
-          { status: 'new', count: contacts.filter(c => c.status === 'new').length, label: 'New Leads', color: 'blue' },
-          { status: 'contacted', count: contacts.filter(c => c.status === 'contacted').length, label: 'Contacted', color: 'yellow' },
-          { status: 'responded', count: contacts.filter(c => c.status === 'responded').length, label: 'Responded', color: 'green' },
-          { status: 'meeting-scheduled', count: contacts.filter(c => c.status === 'meeting-scheduled').length, label: 'Meetings', color: 'purple' },
-          { status: 'partner', count: contacts.filter(c => c.status === 'partner').length, label: 'Partners', color: 'emerald' }
-        ].map((item) => (
+          { status: 'new', count: contacts.filter((c: Contact) => c.status === 'new').length, label: 'New Leads', color: 'blue' },
+          { status: 'contacted', count: contacts.filter((c: Contact) => c.status === 'contacted').length, label: 'Contacted', color: 'yellow' },
+          { status: 'responded', count: contacts.filter((c: Contact) => c.status === 'responded').length, label: 'Responded', color: 'green' },
+          { status: 'meeting-scheduled', count: contacts.filter((c: Contact) => c.status === 'meeting-scheduled').length, label: 'Meetings', color: 'purple' },
+          { status: 'partner', count: contacts.filter((c: Contact) => c.status === 'partner').length, label: 'Partners', color: 'emerald' }
+        ].map((item: any) => (
           <div key={item.status} className={`bg-${item.color}-50 rounded-lg p-4 border border-${item.color}-200`}>
             <p className={`text-2xl font-bold text-${item.color}-600`}>{item.count}</p>
             <p className={`text-sm text-${item.color}-700`}>{item.label}</p>
@@ -532,7 +576,7 @@ Warm regards,
               </tr>
             </thead>
             <tbody className="bg-white divide-y divide-gray-200">
-              {filteredContacts.map((contact) => (
+              {filteredContacts.map((contact: Contact) => (
                 <tr key={contact.id} className="hover:bg-gray-50">
                   <td className="px-6 py-4">
                     <div>
@@ -569,7 +613,10 @@ Warm regards,
                   <td className="px-6 py-4">
                     <div className="flex items-center space-x-2">
                       <button 
-                        onClick={() => setSelectedContact(contact)}
+                        onClick={() => {
+                          const template = selectedTemplate || (templates.length > 0 ? templates[0] : null);
+                          if (template) initiateMessage(contact, template);
+                        }}
                         className="text-blue-600 hover:text-blue-800"
                       >
                         <MessageSquare className="w-4 h-4" />
@@ -601,7 +648,7 @@ Warm regards,
       </div>
 
       <div className="grid gap-6">
-        {templates.map((template) => (
+        {templates.map((template: CommunicationTemplate) => (
           <div key={template.id} className="bg-white rounded-lg border border-gray-200 p-6">
             <div className="flex items-start justify-between mb-4">
               <div>
@@ -628,7 +675,17 @@ Warm regards,
               
               <div className="flex items-center space-x-2">
                 <button
-                  onClick={() => setSelectedTemplate(template)}
+                  onClick={() => {
+                    if (selectedContact) {
+                      initiateMessage(selectedContact, template);
+                    } else if (contacts.length > 0) {
+                      initiateMessage(contacts[0], template);
+                    } else {
+                      setSelectedTemplate(template);
+                      setActiveTab('discovery');
+                      alert('Please discover and select a contact first.');
+                    }
+                  }}
                   className="px-3 py-1 text-sm border border-gray-300 rounded-lg hover:bg-gray-50"
                 >
                   Use Template
@@ -656,97 +713,174 @@ Warm regards,
       
       {selectedContact && selectedTemplate ? (
         <div className="bg-white rounded-lg border border-gray-200 p-6">
-          <div className="flex items-center justify-between mb-6">
-            <div>
-              <h4 className="text-lg font-semibold text-gray-800">
-                Message to {selectedContact.owner} ({selectedContact.name})
+          {messageStatus === 'sent' || messageStatus === 'draft' ? (
+            <div className="text-center py-12">
+              <div className={`w-16 h-16 ${messageStatus === 'sent' ? 'bg-green-100 text-green-600' : 'bg-yellow-100 text-yellow-600'} rounded-full flex items-center justify-center mx-auto mb-4`}>
+                {messageStatus === 'sent' ? <Send className="w-8 h-8" /> : <MessageSquare className="w-8 h-8" />}
+              </div>
+              <h4 className="text-2xl font-bold text-gray-800 mb-2">
+                {messageStatus === 'sent' ? 'Message Sent!' : 'Draft Saved!'}
               </h4>
-              <p className="text-sm text-gray-600">Using template: {selectedTemplate.name}</p>
-            </div>
-            <button
-              onClick={() => { setSelectedContact(null); setSelectedTemplate(null); }}
-              className="text-gray-400 hover:text-gray-600"
-            >
-              ✕
-            </button>
-          </div>
-          
-          <div className="space-y-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">To:</label>
-              <input
-                type="email"
-                value={selectedContact.email || selectedContact.phone}
-                readOnly
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg bg-gray-50"
-              />
-            </div>
-            
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">Subject:</label>
-              <input
-                type="text"
-                value={selectedTemplate.subject.replace('{Region}', selectedContact.location.split(',')[1]?.trim() || 'your region')}
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-              />
-            </div>
-            
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">Message:</label>
-              <textarea
-                rows={12}
-                value={selectedTemplate.content
-                  .replace('{OwnerName}', selectedContact.owner)
-                  .replace('{BusinessName}', selectedContact.name)
-                  .replace(/{Region}/g, selectedContact.location.split(',')[1]?.trim() || 'your region')
-                  .replace('{YourName}', '[Your Name]')
-                  .replace('{YourBusiness}', '[Your Business Name]')
-                  .replace('{YourSpecialty}', '[Your Product Specialty]')
-                  .replace('{YourContact}', '[Your Contact Information]')}
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-              />
-            </div>
-            
-            <div className="flex items-center space-x-4">
-              <button
-                onClick={() => sendMessage(selectedContact, selectedTemplate)}
-                className="flex items-center space-x-2 px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+              <p className="text-gray-600 mb-6">
+                Your {messageStatus === 'sent' ? 'message' : 'draft'} for <span className="font-semibold text-gray-800">{selectedContact.owner}</span> at <span className="font-semibold text-gray-800">{selectedContact.name}</span> has been stored successfully.
+              </p>
+              <button 
+                onClick={() => {
+                  setMessageStatus('idle');
+                  setSelectedContact(null);
+                  setSelectedTemplate(null);
+                  setActiveTab(messageStatus === 'sent' ? 'contacts' : 'templates');
+                }}
+                className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
               >
-                <Send className="w-4 h-4" />
-                <span>Send Message</span>
-              </button>
-              
-              <button className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50">
-                Save as Draft
-              </button>
-              
-              <button className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50">
-                Schedule Send
+                {messageStatus === 'sent' ? 'Back to Network' : 'Back to Templates'}
               </button>
             </div>
-          </div>
+          ) : messageStatus === 'sending' ? (
+            <div className="text-center py-12">
+              <div className="animate-spin w-16 h-16 border-4 border-blue-600 border-t-transparent rounded-full mx-auto mb-4"></div>
+              <h4 className="text-xl font-semibold text-gray-800">Sending Message...</h4>
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center justify-between mb-6">
+                <div>
+                  <h4 className="text-lg font-semibold text-gray-800">
+                    Message to {selectedContact.owner} ({selectedContact.name})
+                  </h4>
+                  <p className="text-sm text-gray-600">Using template: {selectedTemplate.name}</p>
+                </div>
+                <button
+                  onClick={() => { setSelectedContact(null); setSelectedTemplate(null); setMessageStatus('idle'); }}
+                  className="text-gray-400 hover:text-gray-600"
+                >
+                  ✕
+                </button>
+              </div>
+              
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">To:</label>
+                  <input
+                    type="email"
+                    value={selectedContact.email || selectedContact.phone}
+                    readOnly
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg bg-gray-50"
+                  />
+                </div>
+                
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">Subject:</label>
+                  <input
+                    type="text"
+                    value={messageSubject}
+                    onChange={(e) => setMessageSubject(e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                  />
+                </div>
+                
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">Message:</label>
+                  <textarea
+                    rows={12}
+                    value={messageContent}
+                    onChange={(e) => setMessageContent(e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                  />
+                </div>
+                
+                <div className="flex items-center space-x-4">
+                  <button
+                    onClick={() => sendMessage(selectedContact, selectedTemplate)}
+                    className="flex items-center space-x-2 px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+                  >
+                    {isSaving ? 'Sending...' : 'Send Message'}
+                  </button>
+                  
+                  <button 
+                    onClick={() => saveDraft(selectedContact, selectedTemplate)}
+                    className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50"
+                  >
+                    {isSaving ? 'Saving...' : 'Save as Draft'}
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
         </div>
       ) : (
-        <div className="bg-gray-50 rounded-lg p-8 text-center">
-          <MessageSquare className="w-12 h-12 text-gray-400 mx-auto mb-4" />
-          <h4 className="text-lg font-semibold text-gray-800 mb-2">Ready to Connect</h4>
-          <p className="text-gray-600 mb-4">
-            Select a contact from the Discovery or Contacts tab, then choose a template to start communicating.
-          </p>
-          <div className="flex items-center justify-center space-x-4">
-            <button
-              onClick={() => setActiveTab('discovery')}
-              className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-            >
-              Find Contacts
-            </button>
-            <button
-              onClick={() => setActiveTab('templates')}
-              className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50"
-            >
-              View Templates
-            </button>
+        <div className="space-y-6">
+          <div className="bg-gray-50 rounded-lg p-8 text-center border-2 border-dashed border-gray-200">
+            <MessageSquare className="w-12 h-12 text-gray-400 mx-auto mb-4" />
+            <h4 className="text-lg font-semibold text-gray-800 mb-2">Ready to Connect</h4>
+            <p className="text-gray-600 mb-6">
+              Select a contact from the Discovery or Contacts tab, then choose a template to start communicating.
+            </p>
+            <div className="flex items-center justify-center space-x-4">
+              <button
+                onClick={() => setActiveTab('discovery')}
+                className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors shadow-sm font-medium"
+              >
+                Find Contacts
+              </button>
+              <button
+                onClick={() => setActiveTab('templates')}
+                className="px-6 py-2 border border-gray-300 bg-white text-gray-700 rounded-lg hover:bg-gray-50 transition-colors shadow-sm font-medium"
+              >
+                View Templates
+              </button>
+            </div>
           </div>
+
+          {drafts.length > 0 && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <h4 className="font-bold text-gray-800 flex items-center space-x-2">
+                  <Clock className="w-5 h-5 text-blue-600" />
+                  <span>Resume Saved Drafts ({drafts.length})</span>
+                </h4>
+              </div>
+              <div className="grid md:grid-cols-2 gap-4">
+                {drafts.map((draft: any) => (
+                  <div key={draft._id} className="bg-white rounded-xl border border-gray-200 p-5 hover:border-blue-400 hover:shadow-md transition-all group relative overflow-hidden">
+                    <div className="absolute top-0 left-0 w-1 h-full bg-blue-500 opacity-0 group-hover:opacity-100 transition-opacity" />
+                    <div className="flex items-start justify-between">
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center space-x-2 mb-1">
+                          <span className="font-bold text-gray-900 truncate">{draft.contactName}</span>
+                          <span className="text-gray-400 text-xs">@</span>
+                          <span className="text-gray-600 text-sm truncate font-medium">{draft.businessName}</span>
+                        </div>
+                        <p className="text-sm font-semibold text-blue-600 mb-2 truncate">{draft.subject}</p>
+                        <p className="text-sm text-gray-600 line-clamp-2 leading-relaxed mb-3">
+                          {draft.content}
+                        </p>
+                        <div className="flex items-center text-xs text-gray-400 space-x-3">
+                          <span className="flex items-center">
+                            <Clock className="w-3 h-3 mr-1" />
+                            {new Date(draft.createdAt).toLocaleDateString()}
+                          </span>
+                          <span className="flex items-center">
+                            <Phone className="w-3 h-3 mr-1" />
+                            {draft.phone}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="mt-4 flex items-center justify-end border-t border-gray-50 pt-3">
+                      <button 
+                        onClick={() => resumeDraft(draft)}
+                        className="flex items-center space-x-2 px-4 py-2 text-sm bg-blue-50 text-blue-600 rounded-lg hover:bg-blue-600 hover:text-white font-bold transition-all"
+                      >
+                        <span>Continue Writing</span>
+                        <Send className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -769,7 +903,10 @@ Warm regards,
         ].map((tab) => (
           <button
             key={tab.key}
-            onClick={() => setActiveTab(tab.key as any)}
+            onClick={() => {
+              setActiveTab(tab.key as any);
+              setMessageStatus('idle');
+            }}
             className={`flex items-center space-x-2 px-4 py-2 rounded-md font-medium transition-all ${
               activeTab === tab.key
                 ? 'bg-white text-blue-600 shadow-sm'

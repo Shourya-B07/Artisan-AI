@@ -26,7 +26,9 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
 
   const availableLanguages = useMemo(() => {
-    return SUPPORTED_LANGUAGES.filter(lang => lang.code !== sourceLanguage);
+    return SUPPORTED_LANGUAGES.filter(lang => 
+      lang.code !== sourceLanguage || lang.code === 'en'
+    );
   }, [sourceLanguage]);
 
   const filteredLanguages = useMemo(() => {

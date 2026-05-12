@@ -1,51 +1,59 @@
 import mongoose from 'mongoose';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import { logger } from '../utils/logger';
+
+let mongod: MongoMemoryServer | null = null;
 
 export const connectDB = async (): Promise<void> => {
-  try {
-    const mongoURI = process.env.MONGODB_URI || 'mongodb://localhost:27017/artisanai';
+  let mongoURI = process.env.MONGODB_URI;
+
+  if (!mongoURI) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error(
+        'MONGODB_URI environment variable is not set. Please configure it before starting the server.'
+      );
+    }
     
-    // Connection options for better reliability (compatible with modern drivers)
-    const options = {
-      maxPoolSize: 10, // Maintain up to 10 socket connections
-      serverSelectionTimeoutMS: 5000, // Keep trying to send operations for 5 seconds
-      socketTimeoutMS: 45000 // Close sockets after 45 seconds of inactivity
-    } as const;
-    
-    // Disable bufferCommands globally in Mongoose (replacement for deprecated driver options)
-    mongoose.set('bufferCommands', false);
-    
-    await mongoose.connect(mongoURI, options);
-    console.log('📦 MongoDB Connected Successfully');
-
-    // Event listeners for real-time connection status
-    mongoose.connection.on('connected', () => {
-      console.log('Mongoose: Connection is open');
-    });
-
-    mongoose.connection.on('error', (err) => {
-      console.error('Mongoose: Connection error', err);
-    });
-
-    mongoose.connection.on('disconnected', () => {
-      console.log('Mongoose: Connection disconnected');
-    });
-
-    // Handle application termination
-    process.on('SIGINT', async () => {
-      await mongoose.connection.close();
-      console.log('Mongoose: Connection closed through app termination');
-      process.exit(0);
-    });
-
-  } catch (error) {
-    console.error('Database connection error:', error);
-    console.log('Retrying connection in 5 seconds...');
-    setTimeout(connectDB, 5000);
+    logger.info('⚠️ MONGODB_URI not found. Starting in-memory database for development...');
+    mongod = await MongoMemoryServer.create();
+    mongoURI = mongod.getUri();
+    logger.info(`🚀 In-memory MongoDB started at: ${mongoURI}`);
   }
+
+  const options = {
+    maxPoolSize: 10,
+    serverSelectionTimeoutMS: 10000, // 10 s — fail fast on startup
+    socketTimeoutMS: 45000,
+  } as const;
+
+  // bufferCommands=false ensures Mongoose operations throw immediately if
+  // the connection drops rather than queuing indefinitely.
+  mongoose.set('bufferCommands', false);
+
+  try {
+    await mongoose.connect(mongoURI, options);
+    logger.info('📦 MongoDB connected successfully');
+  } catch (err) {
+    logger.error('❌ MongoDB connection error:', err);
+    throw err;
+  }
+
+  mongoose.connection.on('connected', () => logger.info('Mongoose: connection open'));
+  mongoose.connection.on('error', (err) => logger.error('Mongoose: connection error', err));
+  mongoose.connection.on('disconnected', () => logger.warn('Mongoose: connection disconnected'));
+
+  process.on('SIGINT', async () => {
+    await mongoose.connection.close();
+    if (mongod) {
+      await mongod.stop();
+      logger.info('In-memory MongoDB stopped');
+    }
+    logger.info('Mongoose: connection closed via SIGINT');
+    process.exit(0);
+  });
 };
 
-// Optional helper function to check connection state anywhere in your app
-export const isMongoConnected = (): boolean => {
-  // 0 = disconnected, 1 = connected, 2 = connecting, 3 = disconnecting
-  return mongoose.connection.readyState === 1;
-};
+/** True only while Mongoose is fully connected (readyState === 1). */
+export const isMongoConnected = (): boolean =>
+  mongoose.connection.readyState === 1;
+

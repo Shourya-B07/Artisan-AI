@@ -1,6 +1,6 @@
-// frontend/src/components/intelligence/MarketIntelligence.tsx
 import React, { useState, useEffect } from 'react';
-import { TrendingUp, BarChart3, Users, MapPin, Clock, IndianRupee, AlertTriangle, Star } from 'lucide-react';
+import { TrendingUp, BarChart3, Users, MapPin, Clock, IndianRupee, AlertTriangle, Star, X, ChevronDown, Search } from 'lucide-react';
+import { api } from '../../services/api';
 
 interface MarketTrend {
   id: number;
@@ -35,6 +35,23 @@ const MarketIntelligence: React.FC = () => {
   const [marketTrends, setMarketTrends] = useState<MarketTrend[]>([]);
   const [regionalInsights, setRegionalInsights] = useState<RegionalInsight[]>([]);
   const [priceAlerts, setPriceAlerts] = useState<PriceAlert[]>([]);
+  const [recommendations, setRecommendations] = useState<{
+    high: string[];
+    medium: string[];
+    longTerm: string[];
+  }>({ high: [], medium: [], longTerm: [] });
+  const [selectedRegions, setSelectedRegions] = useState<string[]>(['Uttarakhand', 'Punjab', 'Gujarat']);
+  const [lastUpdated, setLastUpdated] = useState<string>(new Date().toLocaleTimeString());
+  const [isRegionDropdownOpen, setIsRegionDropdownOpen] = useState(false);
+  const [regionSearchQuery, setRegionSearchQuery] = useState('');
+
+  const INDIAN_STATES = [
+    'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh', 'Goa', 'Gujarat', 
+    'Haryana', 'Himachal Pradesh', 'Jharkhand', 'Karnataka', 'Kerala', 'Madhya Pradesh', 
+    'Maharashtra', 'Manipur', 'Meghalaya', 'Mizoram', 'Nagaland', 'Odisha', 'Punjab', 
+    'Rajasthan', 'Sikkim', 'Tamil Nadu', 'Telangana', 'Tripura', 'Uttar Pradesh', 
+    'Uttarakhand', 'West Bengal', 'Delhi NCR'
+  ];
 
   useEffect(() => {
     fetchMarketIntelligence();
@@ -43,99 +60,24 @@ const MarketIntelligence: React.FC = () => {
   const fetchMarketIntelligence = async () => {
     setLoading(true);
     
-    // Simulate API call
-    setTimeout(() => {
-      setMarketTrends([
-        {
-          id: 1,
-          trend: "Banarasi sarees demand up 45% in Delhi NCR",
-          type: "trending",
-          color: "red",
-          growth: "+45%",
-          region: "Delhi NCR"
-        },
-        {
-          id: 2,
-          trend: "Dhokra art gaining popularity in Bangalore",
-          type: "opportunity",
-          color: "blue",
-          growth: "+67%",
-          region: "Karnataka"
-        },
-        {
-          id: 3,
-          trend: "Wedding season approaching - jewelry demand rising",
-          type: "seasonal",
-          color: "purple",
-          growth: "+30%",
-          region: "Pan India"
-        },
-        {
-          id: 4,
-          trend: "Handloom cotton gaining traction in metros",
-          type: "trending",
-          color: "green",
-          growth: "+23%",
-          region: "Mumbai, Chennai"
+    try {
+      const regionParam = selectedRegions.length > 0 ? `?regions=${selectedRegions.join(',')}` : '';
+      const response = await api.get(`/market/intelligence${regionParam}`);
+      if (response.data.success) {
+        const { marketTrends, regionalInsights, priceAlerts, recommendations } = response.data.data;
+        setMarketTrends(marketTrends);
+        setRegionalInsights(regionalInsights);
+        setPriceAlerts(priceAlerts);
+        if (recommendations) {
+          setRecommendations(recommendations);
         }
-      ]);
-
-      setRegionalInsights([
-        {
-          region: "Uttarakhand",
-          demand: "High for traditional wear during wedding season",
-          competition: "Medium - 12 active sellers",
-          priceRange: "₹2,500 - ₹8,500",
-          seasonality: "Peak: Oct-Mar",
-          opportunities: ["Destination wedding market", "Temple town retail", "Tourist souvenir market"]
-        },
-        {
-          region: "Punjab",
-          demand: "Strong demand for Phulkari and heavy fabrics",
-          competition: "High - 25 active sellers",
-          priceRange: "₹3,000 - ₹12,000",
-          seasonality: "Peak: Nov-Feb, Apr-May",
-          opportunities: ["Export potential", "Diaspora market", "Festival collections"]
-        },
-        {
-          region: "Gujarat",
-          demand: "Growing interest in South Indian textiles",
-          competition: "Low - 8 active sellers",
-          priceRange: "₹2,000 - ₹9,000",
-          seasonality: "Year-round with Navratri peak",
-          opportunities: ["Business community events", "Cultural fusion designs", "Corporate gifting"]
-        }
-      ]);
-
-      setPriceAlerts([
-        {
-          product: "Kanchipuram Silk Sarees",
-          region: "Delhi",
-          currentPrice: "₹8,500",
-          trend: "up",
-          change: "+12%",
-          alert: "high"
-        },
-        {
-          product: "Cotton Handloom",
-          region: "Mumbai",
-          currentPrice: "₹3,200",
-          trend: "stable",
-          change: "+2%",
-          alert: "low"
-        },
-        {
-          product: "Temple Jewelry",
-          region: "Bangalore",
-          currentPrice: "₹5,800",
-          trend: "down",
-          change: "-8%",
-          alert: "medium"
-        }
-      ]);
-
+        setLastUpdated(new Date().toLocaleTimeString());
+      }
+    } catch (error) {
+      console.error('Failed to fetch market intelligence:', error);
+    } finally {
       setLoading(false);
-    }, 1500);
+    }
   };
 
   const getTrendIcon = (type: string) => {
@@ -175,16 +117,66 @@ const MarketIntelligence: React.FC = () => {
     }
   };
 
+  // Automatically refresh when regions change
+  useEffect(() => {
+    fetchMarketIntelligence();
+  }, [selectedRegions]);
+
   const renderTrends = () => (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h3 className="text-lg font-semibold text-gray-800">Market Trends</h3>
-        <button 
-          onClick={fetchMarketIntelligence}
-          className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-        >
-          Refresh Data
-        </button>
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h3 className="text-lg font-semibold text-gray-800">Market Trends</h3>
+          <p className="text-sm text-gray-500">Real-time analysis for {selectedRegions.length === 0 ? 'All Regions' : selectedRegions.join(', ')}</p>
+        </div>
+        
+        <div className="flex items-center gap-3">
+          {/* Reuse the same dropdown logic for Trends tab */}
+          <div className="relative w-48">
+            <button
+              onClick={() => setIsRegionDropdownOpen(!isRegionDropdownOpen)}
+              className="w-full flex items-center justify-between bg-white border border-gray-300 rounded-lg px-3 py-1.5 hover:border-blue-400 transition-all focus:outline-none"
+            >
+              <div className="flex items-center text-xs text-gray-700 truncate">
+                <MapPin className="w-3 h-3 text-blue-500 mr-2" />
+                <span>{selectedRegions.length || 'All'} Regions</span>
+              </div>
+              <ChevronDown className="w-3 h-3 text-gray-400" />
+            </button>
+            {isRegionDropdownOpen && (
+              <div className="absolute z-50 w-full mt-1 bg-white border border-gray-200 rounded-lg shadow-xl max-h-48 overflow-y-auto">
+                {INDIAN_STATES.map(state => (
+                  <button
+                    key={state}
+                    onClick={() => {
+                      const newRegions = selectedRegions.includes(state)
+                        ? selectedRegions.filter(r => r !== state)
+                        : [...selectedRegions, state];
+                      setSelectedRegions(newRegions);
+                    }}
+                    className="w-full flex items-center px-3 py-2 text-xs text-left hover:bg-blue-50"
+                  >
+                    <div className={`w-3 h-3 rounded border mr-2 flex items-center justify-center ${
+                      selectedRegions.includes(state) ? 'bg-blue-600 border-blue-600' : 'border-gray-300'
+                    }`}>
+                      {selectedRegions.includes(state) && <X className="w-2 h-2 text-white" />}
+                    </div>
+                    {state}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <button 
+            onClick={fetchMarketIntelligence}
+            disabled={loading}
+            className="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 flex items-center"
+          >
+            {loading ? <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2" /> : <TrendingUp className="w-4 h-4 mr-2" />}
+            Refresh
+          </button>
+        </div>
       </div>
       
       {loading ? (
@@ -233,7 +225,98 @@ const MarketIntelligence: React.FC = () => {
 
   const renderInsights = () => (
     <div className="space-y-6">
-      <h3 className="text-lg font-semibold text-gray-800">Regional Insights</h3>
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <h3 className="text-lg font-semibold text-gray-800">Regional Insights</h3>
+        <div className="flex flex-col md:flex-row items-start md:items-center gap-3 bg-gray-50 p-3 rounded-lg border border-gray-200 w-full md:w-auto">
+          <div className="relative w-full md:w-64">
+            <button
+              onClick={() => setIsRegionDropdownOpen(!isRegionDropdownOpen)}
+              className="w-full flex items-center justify-between bg-white border border-gray-300 rounded-lg px-3 py-2 hover:border-blue-400 transition-all focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+            >
+              <div className="flex items-center text-sm text-gray-700 truncate">
+                <MapPin className="w-4 h-4 text-blue-500 mr-2 flex-shrink-0" />
+                <span>
+                  {selectedRegions.length === 0 
+                    ? 'All Regions' 
+                    : `${selectedRegions.length} Regions Selected`}
+                </span>
+              </div>
+              <ChevronDown className={`w-4 h-4 text-gray-400 transition-transform ${isRegionDropdownOpen ? 'rotate-180' : ''}`} />
+            </button>
+
+            {isRegionDropdownOpen && (
+              <div className="absolute z-50 w-full mt-1 bg-white border border-gray-200 rounded-lg shadow-xl max-h-60 overflow-y-auto">
+                <div className="p-2 border-b border-gray-100 sticky top-0 bg-white">
+                  <div className="relative">
+                    <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 text-gray-400" />
+                    <input
+                      type="text"
+                      placeholder="Search states..."
+                      value={regionSearchQuery}
+                      onChange={(e) => setRegionSearchQuery(e.target.value)}
+                      className="w-full pl-7 pr-3 py-1.5 text-xs border border-gray-200 rounded-md focus:outline-none focus:border-blue-500"
+                      onClick={(e) => e.stopPropagation()}
+                    />
+                  </div>
+                </div>
+                <div className="py-1">
+                  {INDIAN_STATES.filter(s => s.toLowerCase().includes(regionSearchQuery.toLowerCase())).map(state => (
+                    <button
+                      key={state}
+                      onClick={() => {
+                        const newRegions = selectedRegions.includes(state)
+                          ? selectedRegions.filter(r => r !== state)
+                          : [...selectedRegions, state];
+                        setSelectedRegions(newRegions);
+                      }}
+                      className="w-full flex items-center px-3 py-2 text-sm text-left hover:bg-blue-50 group"
+                    >
+                      <div className={`w-4 h-4 rounded border mr-3 flex items-center justify-center transition-colors ${
+                        selectedRegions.includes(state) ? 'bg-blue-600 border-blue-600' : 'border-gray-300 group-hover:border-blue-400'
+                      }`}>
+                        {selectedRegions.includes(state) && <X className="w-3 h-3 text-white" />}
+                      </div>
+                      <span className={selectedRegions.includes(state) ? 'text-blue-700 font-medium' : 'text-gray-700'}>
+                        {state}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+          
+          <div className="flex flex-wrap gap-1 max-w-md overflow-x-auto pb-1">
+            {selectedRegions.map(region => (
+              <span key={region} className="inline-flex items-center gap-1 px-2 py-0.5 bg-blue-100 text-blue-700 text-[10px] font-medium rounded-full border border-blue-200 flex-shrink-0">
+                {region}
+                <button 
+                  onClick={() => setSelectedRegions(selectedRegions.filter(r => r !== region))}
+                  className="hover:text-blue-900"
+                >
+                  <X className="w-2 h-2" />
+                </button>
+              </span>
+            ))}
+          </div>
+
+          <button 
+            onClick={fetchMarketIntelligence}
+            className="px-6 py-2 bg-blue-600 text-white text-sm font-semibold rounded-lg hover:bg-blue-700 shadow-sm hover:shadow-md transition-all whitespace-nowrap"
+          >
+            Update Insights
+          </button>
+        </div>
+      </div>
+      
+      {/* Click outside to close dropdown */}
+      {isRegionDropdownOpen && (
+        <div 
+          className="fixed inset-0 z-40" 
+          onClick={() => setIsRegionDropdownOpen(false)}
+        />
+      )}
+
       <div className="grid gap-6">
         {regionalInsights.map((insight, index) => (
           <div key={index} className="bg-white rounded-lg border border-gray-200 p-6 hover:shadow-lg transition-shadow">
@@ -294,7 +377,7 @@ const MarketIntelligence: React.FC = () => {
         <h3 className="text-lg font-semibold text-gray-800">Price Intelligence & Alerts</h3>
         <div className="flex items-center space-x-2 text-sm text-gray-600">
           <Clock className="w-4 h-4" />
-          <span>Last updated: 2 hours ago</span>
+          <span>Last updated: {lastUpdated}</span>
         </div>
       </div>
       
@@ -347,63 +430,73 @@ const MarketIntelligence: React.FC = () => {
 
   const renderRecommendations = () => (
     <div className="space-y-6">
-      <h3 className="text-lg font-semibold text-gray-800">AI-Powered Recommendations</h3>
+      <div className="flex items-center justify-between">
+        <h3 className="text-lg font-semibold text-gray-800">AI-Powered Recommendations</h3>
+        <button 
+          onClick={fetchMarketIntelligence}
+          className="text-sm text-blue-600 hover:text-blue-800 font-medium"
+        >
+          Regenerate Insights
+        </button>
+      </div>
       
       <div className="grid gap-4">
-        <div className="bg-green-50 rounded-lg p-4 border border-green-200">
-          <div className="flex items-center space-x-2 mb-3">
-            <Star className="w-5 h-5 text-green-600" />
-            <h4 className="font-semibold text-green-800">High Priority Actions</h4>
+        {recommendations.high.length > 0 && (
+          <div className="bg-green-50 rounded-lg p-4 border border-green-200">
+            <div className="flex items-center space-x-2 mb-3">
+              <Star className="w-5 h-5 text-green-600" />
+              <h4 className="font-semibold text-green-800">High Priority Actions</h4>
+            </div>
+            <ul className="space-y-2 text-green-700">
+              {recommendations.high.map((rec, i) => (
+                <li key={i} className="flex items-start space-x-2">
+                  <span className="w-2 h-2 bg-green-600 rounded-full mt-2"></span>
+                  <span>{rec}</span>
+                </li>
+              ))}
+            </ul>
           </div>
-          <ul className="space-y-2 text-green-700">
-            <li className="flex items-start space-x-2">
-              <span className="w-2 h-2 bg-green-600 rounded-full mt-2"></span>
-              <span>Enter Uttarakhand market immediately - low competition, high demand</span>
-            </li>
-            <li className="flex items-start space-x-2">
-              <span className="w-2 h-2 bg-green-600 rounded-full mt-2"></span>
-              <span>Launch wedding collection before October peak season</span>
-            </li>
-            <li className="flex items-start space-x-2">
-              <span className="w-2 h-2 bg-green-600 rounded-full mt-2"></span>
-              <span>Partner with destination wedding planners in hill stations</span>
-            </li>
-          </ul>
-        </div>
+        )}
         
-        <div className="bg-yellow-50 rounded-lg p-4 border border-yellow-200">
-          <div className="flex items-center space-x-2 mb-3">
-            <AlertTriangle className="w-5 h-5 text-yellow-600" />
-            <h4 className="font-semibold text-yellow-800">Medium Priority</h4>
+        {recommendations.medium.length > 0 && (
+          <div className="bg-yellow-50 rounded-lg p-4 border border-yellow-200">
+            <div className="flex items-center space-x-2 mb-3">
+              <AlertTriangle className="w-5 h-5 text-yellow-600" />
+              <h4 className="font-semibold text-yellow-800">Medium Priority</h4>
+            </div>
+            <ul className="space-y-2 text-yellow-700">
+              {recommendations.medium.map((rec, i) => (
+                <li key={i} className="flex items-start space-x-2">
+                  <span className="w-2 h-2 bg-yellow-600 rounded-full mt-2"></span>
+                  <span>{rec}</span>
+                </li>
+              ))}
+            </ul>
           </div>
-          <ul className="space-y-2 text-yellow-700">
-            <li className="flex items-start space-x-2">
-              <span className="w-2 h-2 bg-yellow-600 rounded-full mt-2"></span>
-              <span>Explore Gujarat market with cultural fusion designs</span>
-            </li>
-            <li className="flex items-start space-x-2">
-              <span className="w-2 h-2 bg-yellow-600 rounded-full mt-2"></span>
-              <span>Develop corporate gifting packages for festival season</span>
-            </li>
-          </ul>
-        </div>
+        )}
         
-        <div className="bg-blue-50 rounded-lg p-4 border border-blue-200">
-          <div className="flex items-center space-x-2 mb-3">
-            <BarChart3 className="w-5 h-5 text-blue-600" />
-            <h4 className="font-semibold text-blue-800">Long-term Opportunities</h4>
+        {recommendations.longTerm.length > 0 && (
+          <div className="bg-blue-50 rounded-lg p-4 border border-blue-200">
+            <div className="flex items-center space-x-2 mb-3">
+              <BarChart3 className="w-5 h-5 text-blue-600" />
+              <h4 className="font-semibold text-blue-800">Long-term Opportunities</h4>
+            </div>
+            <ul className="space-y-2 text-blue-700">
+              {recommendations.longTerm.map((rec, i) => (
+                <li key={i} className="flex items-start space-x-2">
+                  <span className="w-2 h-2 bg-blue-600 rounded-full mt-2"></span>
+                  <span>{rec}</span>
+                </li>
+              ))}
+            </ul>
           </div>
-          <ul className="space-y-2 text-blue-700">
-            <li className="flex items-start space-x-2">
-              <span className="w-2 h-2 bg-blue-600 rounded-full mt-2"></span>
-              <span>Build online presence for metro customers seeking authentic handloom</span>
-            </li>
-            <li className="flex items-start space-x-2">
-              <span className="w-2 h-2 bg-blue-600 rounded-full mt-2"></span>
-              <span>Establish supply chain in Punjab for export opportunities</span>
-            </li>
-          </ul>
-        </div>
+        )}
+
+        {recommendations.high.length === 0 && !loading && (
+          <div className="text-center py-8 text-gray-500">
+            No recommendations generated. Try selecting more regions or refreshing data.
+          </div>
+        )}
       </div>
     </div>
   );

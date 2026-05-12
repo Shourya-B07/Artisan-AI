@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Bot, Play, Pause, Settings, BarChart3, Clock, CheckCircle, AlertCircle, Zap, Calendar, Target, TrendingUp, Users, Mail, Phone, MessageSquare } from 'lucide-react';
+import { api } from '../../services/api';
 
 interface Workflow {
   id: number;
@@ -52,177 +53,34 @@ const BusinessAutomation: React.FC = () => {
   const fetchAutomationData = async () => {
     setLoading(true);
     
-    // Simulate API call
-    setTimeout(() => {
-      setWorkflows([
-        {
-          id: 1,
-          name: "New Lead Welcome Sequence",
-          description: "Automated email sequence for new potential retailers and distributors",
-          type: "lead-nurturing",
-          status: "active",
-          triggers: ["Low stock alert", "Regional demand spike"],
-          actions: [
-            "Send reorder notification",
-            "Contact suppliers automatically",
-            "Update regional partners",
-            "Adjust pricing for scarcity"
-          ],
-          performance: {
-            executed: 12,
-            success: 11,
-            revenue: "₹85,000"
-          },
-          schedule: "Daily check at 9 AM",
-          lastRun: "This morning",
-          nextRun: "Tomorrow 9 AM"
-        },
-        {
-          id: 4,
-          name: "Customer Follow-up Sequence",
-          description: "Automated follow-up with existing customers and partners for repeat business",
-          type: "follow-up",
-          status: "active",
-          triggers: ["30 days after purchase", "Partner order completion"],
-          actions: [
-            "Send satisfaction survey",
-            "Offer loyalty discount",
-            "Share new arrivals",
-            "Schedule relationship call"
-          ],
-          performance: {
-            executed: 67,
-            success: 52,
-            revenue: "₹3,20,000"
-          },
-          schedule: "Triggered by purchase dates",
-          lastRun: "Yesterday",
-          nextRun: "Continuous"
-        },
-        {
-          id: 5,
-          name: "Regional Expansion Outreach",
-          description: "Automated outreach to potential partners in new target markets",
-          type: "marketing",
-          status: "paused",
-          triggers: ["Market analysis completion", "New region identified"],
-          actions: [
-            "Research local contacts",
-            "Send culturally adapted introduction",
-            "Schedule market visit",
-            "Prepare regional samples"
-          ],
-          performance: {
-            executed: 8,
-            success: 3,
-            revenue: "₹45,000"
-          },
-          schedule: "On-demand trigger",
-          lastRun: "3 days ago",
-          nextRun: "Paused"
-        }
-      ]);
+    try {
+      const response = await api.get('/automation/dashboard');
+      if (response.data.success) {
+        const { workflows, tasks, metrics } = response.data.data;
+        
+        setWorkflows(workflows);
+        setTasks(tasks);
+        
+        // Map icons back to metrics since JSON doesn't support React components
+        const iconMap: any = {
+          'Active Workflows': <Bot className="w-5 h-5" />,
+          'Tasks Automated': <CheckCircle className="w-5 h-5" />,
+          'Time Saved': <Clock className="w-5 h-5" />,
+          'Revenue Impact': <TrendingUp className="w-5 h-5" />,
+          'Success Rate': <Target className="w-5 h-5" />,
+          'Active Contacts': <Users className="w-5 h-5" />
+        };
 
-      setTasks([
-        {
-          id: 1,
-          title: "Follow up with Sunita Boutique - Dehradun",
-          type: "call",
-          priority: "high",
-          dueDate: "Today, 2:00 PM",
-          contact: "Sunita Sharma",
-          status: "pending",
-          automationId: 1
-        },
-        {
-          id: 2,
-          title: "Send festival catalog to Mountain Wedding Planners",
-          type: "email",
-          priority: "medium",
-          dueDate: "Tomorrow, 10:00 AM",
-          contact: "Rajesh Thakur",
-          status: "pending",
-          automationId: 2
-        },
-        {
-          id: 3,
-          title: "Schedule product demo with Himalayan Textiles",
-          type: "meeting",
-          priority: "high",
-          dueDate: "Oct 5, 3:00 PM",
-          contact: "Mohan Rawat",
-          status: "pending",
-          automationId: 1
-        },
-        {
-          id: 4,
-          title: "Send reorder alert for Kanchipuram silk sarees",
-          type: "email",
-          priority: "medium",
-          dueDate: "Yesterday",
-          contact: "Inventory Team",
-          status: "overdue",
-          automationId: 3
-        },
-        {
-          id: 5,
-          title: "Customer satisfaction survey - Dev Bhoomi Distributors",
-          type: "email",
-          priority: "low",
-          dueDate: "Oct 8, 11:00 AM",
-          contact: "Priya Bhatt",
-          status: "pending",
-          automationId: 4
-        }
-      ]);
-
-      setMetrics([
-        {
-          label: "Active Workflows",
-          value: "4",
-          change: "+1",
-          trend: "up",
-          icon: <Bot className="w-5 h-5" />
-        },
-        {
-          label: "Tasks Automated",
-          value: "155",
-          change: "+23%",
-          trend: "up",
-          icon: <CheckCircle className="w-5 h-5" />
-        },
-        {
-          label: "Time Saved",
-          value: "32 hrs",
-          change: "+8 hrs",
-          trend: "up",
-          icon: <Clock className="w-5 h-5" />
-        },
-        {
-          label: "Revenue Impact",
-          value: "₹10.3L",
-          change: "+15%",
-          trend: "up",
-          icon: <TrendingUp className="w-5 h-5" />
-        },
-        {
-          label: "Success Rate",
-          value: "84%",
-          change: "+2%",
-          trend: "up",
-          icon: <Target className="w-5 h-5" />
-        },
-        {
-          label: "Active Contacts",
-          value: "78",
-          change: "+12",
-          trend: "up",
-          icon: <Users className="w-5 h-5" />
-        }
-      ]);
-
+        setMetrics(metrics.map((m: any) => ({
+          ...m,
+          icon: iconMap[m.label] || <Bot className="w-5 h-5" />
+        })));
+      }
+    } catch (error) {
+      console.error('Failed to fetch automation data:', error);
+    } finally {
       setLoading(false);
-    }, 1500);
+    }
   };
 
   const toggleWorkflowStatus = (id: number) => {

@@ -4,13 +4,16 @@ import { logger } from '../utils/logger';
 
 interface ValidationErrorResponse {
   success: false;
-  message: string;
-  errors: Array<{
-    field: string;
+  error: {
+    code: string;
     message: string;
-    value?: any;
-    location?: string;
-  }>;
+    details?: Array<{
+      field: string;
+      message: string;
+      value?: any;
+      location?: string;
+    }>;
+  };
 }
 
 // Middleware to validate requests using express-validator
@@ -34,8 +37,11 @@ export const validateRequest = (req: Request, res: Response, next: NextFunction)
 
     const response: ValidationErrorResponse = {
       success: false,
-      message: 'Validation failed',
-      errors: formattedErrors
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: 'Validation failed',
+        details: formattedErrors
+      }
     };
 
     return res.status(400).json(response);

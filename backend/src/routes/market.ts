@@ -1,6 +1,6 @@
 // backend/src/routes/market.ts
 import express from 'express';
-import { analyzeMarket } from '../controllers/marketController';
+import { analyzeMarket, getIntelligence } from '../controllers/marketController';
 import { body } from 'express-validator';
 import { validateRequest } from '../middleware/validation';
 
@@ -15,5 +15,7 @@ router.post('/analyze',
   validateRequest,
   analyzeMarket
 );
+
+router.get('/intelligence', getIntelligence);
 
 export default router;

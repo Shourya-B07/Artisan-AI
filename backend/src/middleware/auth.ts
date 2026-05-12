@@ -31,14 +31,19 @@ export const authMiddleware = async (req: Request, res: Response, next: NextFunc
     if (!token) {
       return res.status(401).json({
         success: false,
-        message: 'Access denied. No token provided.'
+        error: { code: 'UNAUTHENTICATED', message: 'Access denied. No token provided.' }
       });
     }
 
     // Verify JWT token
-    // Use same fallback as token generation to avoid signature mismatches
-    const getJWTSecret = (): string => process.env.JWT_SECRET || 'your-secret-key';
-    const jwtSecret = getJWTSecret();
+    const jwtSecret = process.env.JWT_SECRET;
+    if (!jwtSecret) {
+      logger.error('JWT_SECRET env variable is not set');
+      return res.status(500).json({
+        success: false,
+        error: { code: 'SERVER_CONFIG_ERROR', message: 'Authentication service misconfigured' },
+      });
+    }
 
     // Verify token (relaxed in dev to avoid issuer/audience mismatches)
     const decoded = jwt.verify(token, jwtSecret, {
@@ -59,7 +64,7 @@ export const authMiddleware = async (req: Request, res: Response, next: NextFunc
       logger.error('JWT verification failed:', error.message);
       return res.status(401).json({
         success: false,
-        message: 'Invalid token'
+        error: { code: 'UNAUTHENTICATED', message: 'Invalid token' }
       });
     }
 
@@ -67,14 +72,14 @@ export const authMiddleware = async (req: Request, res: Response, next: NextFunc
       logger.error('JWT expired');
       return res.status(401).json({
         success: false,
-        message: 'Token expired'
+        error: { code: 'UNAUTHENTICATED', message: 'Token expired' }
       });
     }
 
     logger.error('Auth middleware error:', error);
     res.status(500).json({
       success: false,
-      message: 'Authentication failed'
+      error: { code: 'INTERNAL_ERROR', message: 'Authentication failed' }
     });
   }
 };
@@ -89,7 +94,8 @@ export const optionalAuthMiddleware = async (req: Request, res: Response, next: 
       return next(); // Continue without user info
     }
 
-    const jwtSecret = process.env.JWT_SECRET || 'your-secret-key';
+    const jwtSecret = process.env.JWT_SECRET;
+    if (!jwtSecret) return next(); // Can't validate without secret
 
     const decoded = jwt.verify(token, jwtSecret, {
       issuer: 'artisan-ai',
@@ -114,7 +120,7 @@ export const requireRole = (roles: string[]) => {
     if (!req.user) {
       return res.status(401).json({
         success: false,
-        message: 'Authentication required'
+        error: { code: 'UNAUTHENTICATED', message: 'Authentication required' }
       });
     }
 
@@ -122,7 +128,7 @@ export const requireRole = (roles: string[]) => {
     if (!userRole || !roles.includes(userRole)) {
       return res.status(403).json({
         success: false,
-        message: 'Insufficient permissions'
+        error: { code: 'FORBIDDEN', message: 'Insufficient permissions' }
       });
     }
 

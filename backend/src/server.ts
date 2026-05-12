@@ -1,167 +1,222 @@
+import dotenv from 'dotenv';
+dotenv.config(); // Port 3001 reset for user terminal
+
+import path from 'path';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
-import dotenv from 'dotenv';
-import { Request, Response } from 'express'; // ADD THIS LINE
-import { connectDB } from './config/database';
+import { connectDB, isMongoConnected } from './config/database';
 import marketRoutes from './routes/market';
 import contactRoutes from './routes/contacts';
 import automationRoutes from './routes/automation';
 import storytellingRoutes from './routes/storytelling';
 import authRoutes from './routes/auth';
+import translateRoutes from './routes/translate';
+import messageRoutes from './routes/messages';
 import { handleUploadErrors } from './middleware/fileUpload';
-
-dotenv.config();
+import { requireContextMiddleware } from './middleware/context';
 
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-// Database connection will be awaited during server startup
+// ---------------------------------------------------------------------------
+// CORS — driven entirely by environment
+// ---------------------------------------------------------------------------
+function getAllowedOrigins(): string[] {
+  const allowed: string[] = [];
+  const frontendUrl = process.env.FRONTEND_URL?.trim();
+  if (frontendUrl) allowed.push(frontendUrl.replace(/\/$/, ''));
 
-// Middleware
-// Configure CORS first to ensure preflight succeeds
-const corsOptions = {
-  origin: [
-    process.env.FRONTEND_URL || 'http://localhost:3000',
-    // Production Vercel URLs (can be updated as needed)
-    'https://artisanai-omega.vercel.app',
-    'https://artisanai-omega.vercel.app/',
-    'https://artisanai-6r8xn3pzz-jayansh-jains-projects.vercel.app',
-    'https://artisanai-6r8xn3pzz-jayansh-jains-projects.vercel.app/',
-    // Allow any Vercel preview deployments
-    /^https:\/\/artisanai.*\.vercel\.app$/
-  ],
+  const extra = process.env.CORS_ALLOWED_ORIGINS?.trim();
+  if (extra) {
+    for (const o of extra.split(',')) {
+      const trimmed = o.trim().replace(/\/$/, '');
+      if (trimmed) allowed.push(trimmed);
+    }
+  }
+  return Array.from(new Set(allowed));
+}
+
+const allowedOrigins = getAllowedOrigins();
+
+const corsOptions: cors.CorsOptions = {
+  origin: (origin, callback) => {
+    // Allow non-browser clients (no Origin header)
+    if (!origin) return callback(null, true);
+
+    // In non-production, allow any origin unless explicitly restricted.
+    if (process.env.NODE_ENV !== 'production' && allowedOrigins.length === 0) {
+      return callback(null, true);
+    }
+
+    const normalized = origin.replace(/\/$/, '');
+    if (allowedOrigins.includes(normalized)) return callback(null, true);
+    return callback(new Error('CORS: origin not allowed'));
+  },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization'],
-  optionsSuccessStatus: 204
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Context-Id'],
+  optionsSuccessStatus: 204,
 };
 app.use(cors(corsOptions));
-// Explicitly enable preflight for all routes
 app.options('*', cors(corsOptions));
 
-// Security headers after CORS
-app.use(helmet({
-  crossOriginResourcePolicy: { policy: "cross-origin" }, // Allow file uploads
-  crossOriginEmbedderPolicy: false // Disable for Google Cloud APIs
-}));
+// Security headers
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+    crossOriginEmbedderPolicy: false,
+  })
+);
 
 app.use(morgan('combined'));
 
-// Increase payload limits for file uploads
+// Body parsers (increased for file uploads)
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
-// ✅ Health check route
-app.get('/api/health', (req, res) => {
-  res.status(200).json({
+// ---------------------------------------------------------------------------
+// Health check — truthful about database state
+// ---------------------------------------------------------------------------
+app.get('/api/health', (_req, res) => {
+  const dbConnected = isMongoConnected();
+  const contextsConfigured =
+    !!process.env.CONTEXTS_JSON ||
+    Object.keys(process.env).some((k) => k.startsWith('CONTEXT_') && k.includes('_GOOGLE_'));
+
+  if (!dbConnected) {
+    return res.status(503).json({
+      success: false,
+      error: {
+        code: 'SERVICE_DEGRADED',
+        message: 'Server is degraded — database not connected',
+        details: { database: 'disconnected' },
+      },
+    });
+  }
+
+  return res.status(200).json({
     success: true,
-    message: 'Server is healthy',
-    timestamp: new Date().toISOString(),
-    services: {
-      database: 'connected',
-      speechToText: process.env.GOOGLE_CLOUD_PROJECT_ID ? 'configured' : 'not configured',
-      translation: process.env.GOOGLE_CLOUD_PROJECT_ID ? 'configured' : 'not configured'
-    }
+    data: {
+      timestamp: new Date().toISOString(),
+      services: {
+        database: 'connected',
+        contexts: contextsConfigured ? 'configured' : 'not configured',
+      },
+    },
   });
 });
 
+// ---------------------------------------------------------------------------
 // Routes
+// ---------------------------------------------------------------------------
+// Enforce Context on all API routes except health.
+app.use('/api', (req, res, next) => {
+  if (req.path === '/health') return next();
+  return requireContextMiddleware(req, res, next);
+});
+
 app.use('/api/auth', authRoutes);
 app.use('/api/market', marketRoutes);
 app.use('/api/contacts', contactRoutes);
 app.use('/api/automation', automationRoutes);
 app.use('/api/storytelling', storytellingRoutes);
+app.use('/api/translate', translateRoutes);
+app.use('/api/messages', messageRoutes);
 
-// ADD THIS NEW ROUTE - Direct translation endpoint (matches frontend expectation)
-app.post('/api/translate', async (req: Request, res: Response) => {
-  try {
-    const { text, targetLanguage, sourceLanguage = 'auto' } = req.body;
-    
-    if (!text || !targetLanguage) {
-      return res.status(400).json({
-        success: false,
-        message: 'Missing required fields: text and targetLanguage'
-      });
-    }
-
-    // Import Google Cloud Translation
-    const { Translate } = require('@google-cloud/translate').v2;
-    const translate = new Translate({
-      projectId: process.env.GOOGLE_CLOUD_PROJECT_ID || 'central-rig-415910'
-    });
-
-    // Perform translation
-    const [translation] = await translate.translate(text, targetLanguage);
-    
-    res.json({
-      success: true,
-      originalText: text,
-      translatedText: translation,
-      sourceLanguage: sourceLanguage,
-      targetLanguage: targetLanguage,
-      timestamp: new Date().toISOString()
-    });
-
-  } catch (error) {
-    console.error('Translation error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Translation failed',
-      error: error instanceof Error ? error.message : 'Unknown error'
-    });
-  }
-});
-
-// File upload error handling middleware
+// ---------------------------------------------------------------------------
+// Error handling
+// ---------------------------------------------------------------------------
 app.use(handleUploadErrors);
 
-// Global error handling
-app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
-  console.error('Global error handler:', err.stack);
-  
-  if (err.name === 'ValidationError') {
-    return res.status(400).json({ success: false, message: 'Validation Error', details: err.message });
-  }
-  
-  if (err.name === 'CastError') {
-    return res.status(400).json({ success: false, message: 'Invalid ID format', details: err.message });
-  }
-  
-  if (err.code === 11000) {
-    return res.status(409).json({ success: false, message: 'Duplicate entry', details: 'Resource already exists' });
-  }
+app.use(
+  (err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    console.error('Global error handler:', err.stack);
 
-  res.status(err.status || 500).json({ 
-    success: false,
-    message: err.message || 'Internal Server Error',
-    ...(process.env.NODE_ENV === 'development' && { stack: err.stack })
+    if (err.name === 'ValidationError') {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: err.message },
+      });
+      return;
+    }
+    if (err.name === 'CastError') {
+      res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_ID', message: 'Invalid ID format' },
+      });
+      return;
+    }
+    if (err.code === 11000) {
+      res.status(409).json({
+        success: false,
+        error: { code: 'DUPLICATE', message: 'Resource already exists' },
+      });
+      return;
+    }
+
+    res.status(err.status || 500).json({
+      success: false,
+      error: {
+        code: 'INTERNAL_ERROR',
+        message: err.message || 'Internal Server Error',
+        ...(process.env.NODE_ENV === 'development' && { stack: err.stack }),
+      },
+    });
+  }
+);
+
+// ---------------------------------------------------------------------------
+// Static Files & Client-side Routing
+// ---------------------------------------------------------------------------
+if (process.env.NODE_ENV === 'production') {
+  // Serve static files from the frontend build directory
+  const buildPath = path.join(__dirname, '../../frontend/build');
+  app.use(express.static(buildPath));
+
+  // Handle all other routes by serving index.html (client-side routing)
+  app.get('*', (req, res) => {
+    if (!req.path.startsWith('/api')) {
+      res.sendFile(path.join(buildPath, 'index.html'));
+    } else {
+      res.status(404).json({
+        success: false,
+        error: { code: 'NOT_FOUND', message: `API Route ${req.originalUrl} not found` },
+      });
+    }
   });
-});
+} else {
+  // 404 for development
+  app.use('*', (req, res) => {
+    res.status(404).json({
+      success: false,
+      error: { code: 'NOT_FOUND', message: `Route ${req.originalUrl} not found` },
+    });
+  });
+}
 
-// 404 handler
-app.use('*', (req, res) => {
-  res.status(404).json({ success: false, message: `Route ${req.originalUrl} not found` });
-});
-
-// Start server with error handling
+// ---------------------------------------------------------------------------
+// Startup
+// ---------------------------------------------------------------------------
 const startServer = async () => {
   try {
-    // Ensure DB is connected before starting server when bufferCommands=false
-    await connectDB();
-    app.listen(PORT, () => {
-      console.log(`🚀 ArtisanAI Backend running on port ${PORT}`);
-      console.log(`📊 Health check available at http://localhost:${PORT}/api/health`);
-      console.log(`🔐 Auth API available at http://localhost:${PORT}/api/auth`);
-      console.log(`🎤 Storytelling API available at http://localhost:${PORT}/api/storytelling`);
-      console.log(`🌐 Translation API available at http://localhost:${PORT}/api/translate`);
-      
-      if (process.env.GOOGLE_CLOUD_PROJECT_ID) {
-        console.log(`☁️ Google Cloud services configured for project: ${process.env.GOOGLE_CLOUD_PROJECT_ID}`);
-      } else {
-        console.log(`⚠️ Google Cloud services not configured. Set GOOGLE_CLOUD_PROJECT_ID to enable speech-to-text and translation features.`);
+    const hasMongoUri = !!process.env.MONGODB_URI;
+    if (!hasMongoUri) {
+      if (process.env.NODE_ENV === 'production') {
+        throw new Error('MONGODB_URI environment variable is not set.');
       }
+      console.warn('MONGODB_URI is not set; starting server without database connection.');
+    } else {
+      try {
+        await connectDB();
+      } catch (err) {
+        if (process.env.NODE_ENV === 'production') throw err;
+        console.warn('Database connection failed; starting server in degraded mode.', err);
+      }
+    }
+    app.listen(PORT, () => {
+      console.log(`ArtisanAI Backend running on port ${PORT}`);
     });
   } catch (error) {
     console.error('Failed to start server:', error);
@@ -169,17 +224,20 @@ const startServer = async () => {
   }
 };
 
-// Handle uncaught exceptions
 process.on('uncaughtException', (error) => {
   console.error('Uncaught Exception:', error);
   process.exit(1);
 });
 
-// Handle unhandled promise rejections
 process.on('unhandledRejection', (reason, promise) => {
   console.error('Unhandled Rejection at:', promise, 'reason:', reason);
   process.exit(1);
 });
 
-// Start the server
-startServer();
+// Start only when executed directly (keeps tests clean).
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+if (require.main === module) {
+  startServer();
+}
+
+export default app; // for testing

@@ -16,7 +16,7 @@ export const StorytellingDashboard: React.FC = () => {
     title: '',
     content: '',
     inputType: 'voice',
-    originalLanguage: 'en',
+    originalLanguage: 'auto',
     targetLanguages: [],
     tags: [],
     isPublic: false
@@ -124,7 +124,7 @@ export const StorytellingDashboard: React.FC = () => {
 
     // Create text content with all translations
     let textContent = '';
-    
+
     translations.forEach((translation, index) => {
       const languageName = getLanguageName(translation.language);
       textContent += `${languageName}:\n${translation.translatedText}\n\n`;
@@ -173,6 +173,19 @@ export const StorytellingDashboard: React.FC = () => {
     setSaveError(null);
 
     try {
+      const normalizedTranslations = translations.map((t) => {
+        const confidence = (t as any).confidence;
+        if (typeof confidence !== 'number') {
+          throw new Error('Missing translation confidence; please re-run translation before saving.');
+        }
+        return {
+          language: t.language,
+          languageName: (t as any).languageName || t.language,
+          translatedText: t.translatedText,
+          confidence,
+        };
+      });
+
       const payload = {
         title: storyData.title || 'Untitled Story',
         originalText: storyData.content,
@@ -180,12 +193,7 @@ export const StorytellingDashboard: React.FC = () => {
         inputType: storyData.inputType,
         tags: storyData.tags,
         isPublic: storyData.isPublic,
-        translations: translations.map(t => ({
-          language: t.language,
-          languageName: (t as any).languageName || t.language,
-          translatedText: t.translatedText,
-          confidence: (t as any).confidence ?? 0.9
-        }))
+        translations: normalizedTranslations
       };
 
       await StoryService.saveStory(payload);
@@ -245,8 +253,8 @@ export const StorytellingDashboard: React.FC = () => {
               onClick={() => setActiveInputType('voice')}
               className={`
                 flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-all
-                ${activeInputType === 'voice' 
-                  ? 'bg-white text-blue-600 shadow-sm' 
+                ${activeInputType === 'voice'
+                  ? 'bg-white text-blue-600 shadow-sm'
                   : 'text-gray-600 hover:text-gray-900'
                 }
               `}
@@ -254,13 +262,13 @@ export const StorytellingDashboard: React.FC = () => {
               <Mic className="w-4 h-4" />
               Record Voice
             </button>
-            
+
             <button
               onClick={() => setActiveInputType('text')}
               className={`
                 flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-all
-                ${activeInputType === 'text' 
-                  ? 'bg-white text-blue-600 shadow-sm' 
+                ${activeInputType === 'text'
+                  ? 'bg-white text-blue-600 shadow-sm'
                   : 'text-gray-600 hover:text-gray-900'
                 }
               `}
@@ -303,7 +311,7 @@ export const StorytellingDashboard: React.FC = () => {
               className={`
                 w-full flex items-center justify-center gap-2 px-4 py-3 rounded-lg font-medium transition-all
                 ${canTranslate && !isTranslating
-                  ? 'bg-blue-500 hover:bg-blue-600 text-white' 
+                  ? 'bg-blue-500 hover:bg-blue-600 text-white'
                   : 'bg-gray-100 text-gray-400 cursor-not-allowed'
                 }
               `}

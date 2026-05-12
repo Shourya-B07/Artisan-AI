@@ -12,20 +12,27 @@ export class TranslationService {
 
       const result = response.data;
 
-      // Normalize to expected TranslationResponse
-      const translations: Translation[] = (result.data?.translations || []).map((t: any) => ({
-        id: t.id || `temp-${Date.now()}`,
-        storyId: t.storyId || '',
+      const raw = result.data?.translations;
+      if (!Array.isArray(raw)) {
+        throw new Error('Unexpected translation response shape');
+      }
+      const translations: Translation[] = raw.map((t: any) => ({
+        id: t.id,
+        storyId: t.storyId,
         language: t.language,
-        languageName: t.languageName || t.language,
+        languageName: t.languageName,
         translatedText: t.translatedText,
-        confidence: typeof t.confidence === 'number' ? t.confidence : 0.9,
-        createdAt: t.createdAt ? new Date(t.createdAt) : new Date()
+        confidence: t.confidence,
+        createdAt: new Date(t.createdAt)
       }));
 
       return { success: true, translations } as TranslationResponse;
     } catch (error: any) {
-      const message = error.response?.data?.message || error.message || 'Translation failed';
+      const message =
+        error.response?.data?.error?.message ||
+        error.response?.data?.message ||
+        error.message ||
+        'Translation failed';
       console.error('Translation error:', message);
       return { success: false, translations: [], error: message };
     }
@@ -35,10 +42,11 @@ export class TranslationService {
     try {
       const response = await api.post('/storytelling/detect-language', { text });
       const result = response.data;
-      return result.data?.language || 'en';
+      if (!result.data?.language) throw new Error('Missing language in response');
+      return result.data.language;
     } catch (error) {
       console.error('Language detection error:', error);
-      return 'en';
+      throw error;
     }
   }
 
@@ -46,10 +54,11 @@ export class TranslationService {
     try {
       const response = await api.get('/storytelling/utils/translation-quota');
       const result = response.data;
-      return result.data || { used: 0, limit: 1000 };
+      if (!result.data) throw new Error('Missing quota in response');
+      return result.data;
     } catch (error) {
       console.error('Error getting translation quota:', error);
-      return { used: 0, limit: 1000 };
+      throw error;
     }
   }
 

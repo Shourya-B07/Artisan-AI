@@ -1,11 +1,10 @@
 import { SpeechToTextResult, AudioProcessingStatus } from '../types/storytelling';
-
-const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:3001/api';
+import { api } from './api';
 
 export class SpeechService {
   static async convertSpeechToText(
     audioBlob: Blob,
-    language: string = 'en',
+    language: string,
     onProgress?: (status: AudioProcessingStatus) => void
   ): Promise<SpeechToTextResult> {
     const formData = new FormData();
@@ -13,84 +12,47 @@ export class SpeechService {
     formData.append('language', language);
 
     try {
-      onProgress?.({
-        status: 'processing',
-        progress: 0,
-        message: 'Uploading audio...'
+      onProgress?.({ status: 'processing', progress: 0, message: 'Uploading audio...' });
+
+      const response = await api.post('/storytelling/speech-to-text', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: 60000, // speech processing can be slow
       });
 
-      console.log('Sending speech-to-text request to:', `${API_BASE_URL}/storytelling/speech-to-text`);
-      console.log('FormData contents:', {
-        audio: audioBlob.size + ' bytes',
-        language: language
-      });
+      onProgress?.({ status: 'processing', progress: 50, message: 'Processing audio...' });
 
-      const response = await fetch(`${API_BASE_URL}/storytelling/speech-to-text`, {
-        method: 'POST',
-        body: formData,
-        headers: {
-          'Authorization': `Bearer ${localStorage.getItem('token')}`
-        }
-      });
+      const result = response.data;
 
-      if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.message || 'Failed to process audio');
-      }
-
-      onProgress?.({
-        status: 'processing',
-        progress: 50,
-        message: 'Processing audio...'
-      });
-
-      const result = await response.json();
-
-      onProgress?.({
-        status: 'completed',
-        progress: 100,
-        message: 'Audio processed successfully'
-      });
+      onProgress?.({ status: 'completed', progress: 100, message: 'Audio processed successfully' });
 
       return result.data;
-    } catch (error) {
-      onProgress?.({
-        status: 'error',
-        progress: 0,
-        message: error instanceof Error ? error.message : 'Processing failed'
-      });
+    } catch (error: any) {
+      const msg = error.response?.data?.error?.message ?? error.message ?? 'Processing failed';
+      onProgress?.({ status: 'error', progress: 0, message: msg });
       throw error;
     }
   }
 
   static async getSupportedLanguages(): Promise<string[]> {
     try {
-      const response = await fetch(`${API_BASE_URL}/storytelling/supported-languages`, {
-        headers: {
-          'Authorization': `Bearer ${localStorage.getItem('token')}`
-        }
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to fetch supported languages');
+      const response = await api.get('/storytelling/utils/supported-languages');
+      const result = response.data;
+      // API returns { success, data: [{ code, name }] }
+      if (Array.isArray(result.data)) {
+        return result.data.map((l: any) => l.code ?? l);
       }
-
-      const result = await response.json();
-      return result.data;
-    } catch (error) {
-      console.error('Error fetching supported languages:', error);
-      // Return default languages if API fails
-      return ['en', 'es', 'fr', 'de', 'it', 'pt', 'ru', 'ja', 'ko', 'zh'];
+      throw new Error('Unexpected supported languages response');
+    } catch {
+      throw new Error('Failed to fetch supported languages');
     }
   }
 
   static async testMicrophone(): Promise<boolean> {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      stream.getTracks().forEach(track => track.stop());
+      stream.getTracks().forEach((t) => t.stop());
       return true;
-    } catch (error) {
-      console.error('Microphone test failed:', error);
+    } catch {
       return false;
     }
   }
@@ -98,9 +60,8 @@ export class SpeechService {
   static async getAudioDevices(): Promise<MediaDeviceInfo[]> {
     try {
       const devices = await navigator.mediaDevices.enumerateDevices();
-      return devices.filter(device => device.kind === 'audioinput');
-    } catch (error) {
-      console.error('Error getting audio devices:', error);
+      return devices.filter((d) => d.kind === 'audioinput');
+    } catch {
       return [];
     }
   }

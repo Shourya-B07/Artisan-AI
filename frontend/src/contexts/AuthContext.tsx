@@ -123,11 +123,11 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       } else if (error.message === 'Network Error') {
         throw new Error('Unable to connect to server. Please check your internet connection.');
       } else if (error.response?.status === 401) {
-        throw new Error(error.response.data.message || 'Invalid email or password');
+        throw new Error(error.response.data.error?.message || 'Invalid email or password');
       } else if (error.response?.status === 500) {
         throw new Error('Server error. Please try again later.');
-      } else if (error.response?.data?.message) {
-        throw new Error(error.response.data.message);
+      } else if (error.response?.data?.error?.message) {
+        throw new Error(error.response.data.error.message);
       } else {
         throw new Error('Login failed. Please try again.');
       }
@@ -180,18 +180,17 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       } else if (error.message === 'Network Error') {
         throw new Error('Unable to connect to server. Please check your internet connection.');
       } else if (error.response?.status === 409) {
-        throw new Error(error.response.data.message || 'An account with this email already exists');
+        throw new Error(error.response.data.error?.message || 'An account with this email already exists');
       } else if (error.response?.status === 400) {
-        const validationErrors = error.response.data.errors;
-        if (validationErrors && Array.isArray(validationErrors)) {
-          const firstError = validationErrors[0];
-          throw new Error(firstError.msg || 'Please check your information and try again');
+        const validationDetails = error.response.data.error?.details;
+        if (validationDetails && Array.isArray(validationDetails) && validationDetails.length > 0) {
+          throw new Error(validationDetails[0].msg || 'Please check your information and try again');
         }
-        throw new Error('Please check your information and try again');
+        throw new Error(error.response.data.error?.message || 'Please check your information and try again');
       } else if (error.response?.status === 500) {
         throw new Error('Server error. Please try again later.');
-      } else if (error.response?.data?.message) {
-        throw new Error(error.response.data.message);
+      } else if (error.response?.data?.error?.message) {
+        throw new Error(error.response.data.error.message);
       } else {
         throw new Error('Failed to create account. Please try again.');
       }

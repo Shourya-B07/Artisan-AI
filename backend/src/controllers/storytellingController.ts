@@ -4,187 +4,230 @@ import { TranslationService } from '../services/translationService';
 import { Story } from '../models/Story';
 import { logger } from '../utils/logger';
 import mongoose from 'mongoose';
+import { requireContext } from '../config/context';
 
-// Extend Express Request interface to include user (file is already defined by multer types)
-declare global {
-  namespace Express {
-    interface Request {
-      user?: {
-        id: string;
-        [key: string]: any;
-      };
-    }
-  }
+// -----------------------------------------------------------------------
+// Helper: resolve services from request context
+// -----------------------------------------------------------------------
+function getServicesForRequest(req: Request): {
+  speechService: SpeechToTextService;
+  translationService: TranslationService;
+} {
+  // req.context is attached by requireContextMiddleware.
+  const ctx = req.context ?? requireContext(req.headers['x-context-id'] as string | undefined);
+
+  return {
+    speechService: new SpeechToTextService(ctx),
+    translationService: new TranslationService(ctx),
+  };
 }
 
-const speechService = new SpeechToTextService();
-let translationService: TranslationService | null = null;
-
-const getTranslationService = () => {
-  if (!translationService) {
-    translationService = new TranslationService();
-  }
-  return translationService;
-};
-
-// Add the simple translateText function as required by the step guide
-export const translateText = async (req: Request, res: Response) => {
+// -----------------------------------------------------------------------
+// Standalone translateText handler (used by /storytelling/translate-text)
+// -----------------------------------------------------------------------
+export const translateText = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { text, targetLanguage } = req.body;
-    
+    const { text, targetLanguage, sourceLanguage } = req.body;
+
     if (!text || !targetLanguage) {
-      return res.status(400).json({ error: 'Text and target language are required' });
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'text and targetLanguage are required' },
+      });
+      return;
     }
 
-    const translation = await getTranslationService().translateText(text, targetLanguage);
-    
-    res.json({ 
-      originalText: text,
-      translatedText: translation,
-      targetLanguage 
+    const { translationService } = getServicesForRequest(req);
+    const result = await translationService.translateText(text, targetLanguage, sourceLanguage);
+
+    res.json({
+      success: true,
+      data: {
+        originalText: text,
+        translatedText: result.translatedText,
+        sourceLanguage: result.detectedSourceLanguage ?? sourceLanguage ?? 'auto',
+        targetLanguage,
+        languageName: result.languageName,
+        confidence: result.confidence,
+      },
     });
-  } catch (error) {
-    res.status(500).json({ error: error instanceof Error ? error.message : 'Translation failed' });
+  } catch (error: any) {
+    logger.error('translateText error:', error);
+    res.status(error.statusCode ?? 500).json({
+      success: false,
+      error: {
+        code: error.code ?? 'TRANSLATION_FAILED',
+        message: error.message ?? 'Translation failed',
+      },
+    });
   }
 };
 
+// -----------------------------------------------------------------------
+// Main controller
+// -----------------------------------------------------------------------
 export const storytellingController = {
-  // Convert speech to text
-  async speechToText(req: Request, res: Response) {
+
+  // ---- Speech-to-text --------------------------------------------------
+  async speechToText(req: Request, res: Response): Promise<void> {
     try {
-      const { language = 'en' } = req.body;
+      const { language } = req.body;
       const audioFile = req.file;
 
-      logger.info(`Speech-to-text request received for user ${req.user?.id}, language: ${language}`);
-      logger.info(`Audio file received: ${audioFile ? 'YES' : 'NO'}, size: ${audioFile?.size || 0} bytes`);
+      logger.info(
+        `Speech-to-text: user=${req.user?.id}, lang=${language}, ` +
+        `file=${audioFile ? audioFile.size + ' bytes' : 'MISSING'}`
+      );
 
       if (!audioFile) {
-        logger.warn('No audio file provided in speech-to-text request');
-        return res.status(400).json({
+        res.status(400).json({
           success: false,
-          message: 'Audio file is required'
+          error: { code: 'MISSING_AUDIO', message: 'Audio file is required' },
         });
+        return;
       }
 
-      // Validate audio format
-      const isValidFormat = await speechService.validateAudioFormat(audioFile.buffer);
-      if (!isValidFormat) {
-        return res.status(400).json({
+      const { speechService } = getServicesForRequest(req);
+      if (!language && !req.context?.defaultLanguage) {
+        res.status(400).json({
           success: false,
-          message: 'Invalid audio format or file too large'
+          error: {
+            code: 'MISSING_LANGUAGE',
+            message:
+              'Missing language. Provide body.language or set CONTEXT_<ID>_DEFAULT_LANGUAGE for this context.',
+          },
         });
+        return;
       }
 
-      logger.info(`Processing speech-to-text for user ${req.user?.id}`);
+      const valid = await speechService.validateAudioFormat(audioFile.buffer);
+      if (!valid) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'INVALID_AUDIO', message: 'Invalid audio format or file too large/small' },
+        });
+        return;
+      }
 
       const result = await speechService.convertSpeechToText(
         audioFile.buffer,
-        language,
-        {
-          enableAutomaticPunctuation: true,
-          enableWordTimeOffsets: false
-        }
+        language ?? req.context?.defaultLanguage
       );
 
-      res.json({
-        success: true,
-        data: result
-      });
-
-    } catch (error) {
-      logger.error('Speech-to-text conversion error:', error);
-      res.status(500).json({
+      res.json({ success: true, data: result });
+    } catch (error: any) {
+      logger.error('speechToText error:', error);
+      res.status(error.statusCode ?? 500).json({
         success: false,
-        message: error instanceof Error ? error.message : 'Speech processing failed'
+        error: {
+          code: error.code ?? 'STT_FAILED',
+          message: error.message ?? 'Speech processing failed',
+        },
       });
     }
   },
 
-  // Translate story text
-  async translateStory(req: Request, res: Response) {
+  // ---- Translate story (batch) -----------------------------------------
+  async translateStory(req: Request, res: Response): Promise<void> {
     try {
       const { text, sourceLanguage, targetLanguages } = req.body;
 
-      if (!text || !targetLanguages || !Array.isArray(targetLanguages)) {
-        return res.status(400).json({
+      if (!text || !Array.isArray(targetLanguages) || targetLanguages.length === 0) {
+        res.status(400).json({
           success: false,
-          message: 'Text and target languages are required'
+          error: { code: 'VALIDATION_ERROR', message: 'text and targetLanguages[] are required' },
         });
+        return;
       }
 
-      // Validate text
-      const validation = await getTranslationService().validateTextForTranslation(text);
+      const { translationService } = getServicesForRequest(req);
+      const effectiveSourceLanguage = sourceLanguage ?? req.context?.defaultLanguage;
+      if (!effectiveSourceLanguage) {
+        res.status(400).json({
+          success: false,
+          error: {
+            code: 'MISSING_SOURCE_LANGUAGE',
+            message:
+              'Missing sourceLanguage. Provide body.sourceLanguage or set CONTEXT_<ID>_DEFAULT_LANGUAGE for this context.',
+          },
+        });
+        return;
+      }
+
+      const validation = await translationService.validateTextForTranslation(text);
       if (!validation.valid) {
-        return res.status(400).json({
+        res.status(400).json({
           success: false,
-          message: validation.errors.join(', ')
+          error: { code: 'VALIDATION_ERROR', message: validation.errors.join(', ') },
         });
+        return;
       }
 
-      logger.info(`Translating story for user ${req.user?.id} to ${targetLanguages.length} languages`);
+      logger.info(`translateStory: user=${req.user?.id}, langs=${targetLanguages.join(',')}`);
 
-      const translations = await getTranslationService().batchTranslate({
+      const translations = await translationService.batchTranslate({
         text,
-        sourceLanguage: sourceLanguage || 'en',
-        targetLanguages
+        sourceLanguage: effectiveSourceLanguage,
+        targetLanguages,
       });
 
       res.json({
         success: true,
         data: {
-          translations: translations.map(t => ({
+          translations: translations.map((t) => ({
             id: new mongoose.Types.ObjectId().toString(),
-            storyId: '', // Will be set when story is saved
+            storyId: '',
             language: t.language,
             languageName: t.languageName,
             translatedText: t.translatedText,
             confidence: t.confidence,
-            createdAt: new Date()
-          }))
-        }
+            createdAt: new Date(),
+          })),
+        },
       });
-
-    } catch (error) {
-      logger.error('Translation error:', error);
-      res.status(500).json({
+    } catch (error: any) {
+      logger.error('translateStory error:', error);
+      res.status(error.statusCode ?? 500).json({
         success: false,
-        message: error instanceof Error ? error.message : 'Translation failed',
-        translations: []
+        error: {
+          code: error.code ?? 'TRANSLATION_FAILED',
+          message: error.message ?? 'Translation failed',
+        },
+        translations: [],
       });
     }
   },
 
-  // Detect text language
-  async detectLanguage(req: Request, res: Response) {
+  // ---- Detect language -------------------------------------------------
+  async detectLanguage(req: Request, res: Response): Promise<void> {
     try {
       const { text } = req.body;
-
       if (!text) {
-        return res.status(400).json({
+        res.status(400).json({
           success: false,
-          message: 'Text is required'
+          error: { code: 'VALIDATION_ERROR', message: 'text is required' },
         });
+        return;
       }
 
-      const detectedLanguage = await getTranslationService().detectLanguage(text);
+      const { translationService } = getServicesForRequest(req);
+      const language = await translationService.detectLanguage(text);
 
-      res.json({
-        success: true,
-        data: { language: detectedLanguage }
-      });
-
-    } catch (error) {
-      logger.error('Language detection error:', error);
-      res.status(500).json({
+      res.json({ success: true, data: { language } });
+    } catch (error: any) {
+      logger.error('detectLanguage error:', error);
+      res.status(error.statusCode ?? 500).json({
         success: false,
-        message: 'Language detection failed',
-        data: { language: 'en' } // Default fallback
+        error: {
+          code: error.code ?? 'DETECTION_FAILED',
+          message: error.message ?? 'Language detection failed',
+        },
       });
     }
   },
 
-  // Save story
-  async saveStory(req: Request, res: Response) {
+  // ---- Save story ------------------------------------------------------
+  async saveStory(req: Request, res: Response): Promise<void> {
     try {
       const {
         title,
@@ -194,478 +237,396 @@ export const storytellingController = {
         inputType,
         tags = [],
         isPublic = false,
-        audioUrl
+        audioUrl,
       } = req.body;
 
       if (!title || !originalText) {
-        return res.status(400).json({
+        res.status(400).json({
           success: false,
-          message: 'Title and content are required'
+          error: { code: 'VALIDATION_ERROR', message: 'title and originalText are required' },
         });
+        return;
+      }
+      const effectiveOriginalLanguage = originalLanguage ?? req.context?.defaultLanguage;
+      if (!effectiveOriginalLanguage) {
+        res.status(400).json({
+          success: false,
+          error: {
+            code: 'MISSING_ORIGINAL_LANGUAGE',
+            message:
+              'Missing originalLanguage. Provide body.originalLanguage or set CONTEXT_<ID>_DEFAULT_LANGUAGE for this context.',
+          },
+        });
+        return;
       }
 
       const story = new Story({
         userId: req.user?.id,
         title,
         originalText,
-        originalLanguage: originalLanguage || 'en',
+        originalLanguage: effectiveOriginalLanguage,
         translations: translations.map((t: any) => ({
           id: new mongoose.Types.ObjectId().toString(),
           language: t.language,
           languageName: t.languageName,
           translatedText: t.translatedText,
           confidence: t.confidence,
-          createdAt: new Date()
+          createdAt: new Date(),
         })),
-        inputType: inputType || 'text',
+        inputType: inputType ?? 'text',
         tags,
         isPublic,
-        audioUrl
+        audioUrl,
       });
 
       await story.save();
+      logger.info(`Story saved: user=${req.user?.id}, id=${story._id}`);
 
-      logger.info(`Story saved for user ${req.user?.id}: ${story._id}`);
-
-      res.status(201).json({
-        success: true,
-        data: story
-      });
-
-    } catch (error) {
-      logger.error('Save story error:', error);
+      res.status(201).json({ success: true, data: story });
+    } catch (error: any) {
+      logger.error('saveStory error:', error);
       res.status(500).json({
         success: false,
-        message: error instanceof Error ? error.message : 'Failed to save story'
+        error: { code: 'SAVE_FAILED', message: error.message ?? 'Failed to save story' },
       });
     }
   },
 
-  // Get user stories
-  async getUserStories(req: Request, res: Response) {
+  // ---- Get user stories -----------------------------------------------
+  async getUserStories(req: Request, res: Response): Promise<void> {
     try {
-      const { page = 1, limit = 10 } = req.query;
+      const page = Math.max(1, Number(req.query.page) || 1);
+      const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 10));
+      const skip = (page - 1) * limit;
       const userId = req.user?.id;
-      const skip = (Number(page) - 1) * Number(limit);
 
-      const query = { userId };
-
-      const stories = await Story.find(query)
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(Number(limit))
-        .populate('userId', 'name avatar');
-
-      const total = await Story.countDocuments(query);
+      const [stories, total] = await Promise.all([
+        Story.find({ userId }).sort({ createdAt: -1 }).skip(skip).limit(limit),
+        Story.countDocuments({ userId }),
+      ]);
 
       res.json({
         success: true,
         data: {
           stories,
-          pagination: {
-            page: Number(page),
-            limit: Number(limit),
-            total,
-            pages: Math.ceil(total / Number(limit))
-          }
-        }
+          pagination: { page, limit, total, pages: Math.ceil(total / limit) },
+        },
       });
-
-    } catch (error) {
-      logger.error('Get user stories error:', error);
+    } catch (error: any) {
+      logger.error('getUserStories error:', error);
       res.status(500).json({
         success: false,
-        message: 'Failed to fetch user stories'
+        error: { code: 'FETCH_FAILED', message: 'Failed to fetch user stories' },
       });
     }
   },
 
-  // Get public stories
-  async getPublicStories(req: Request, res: Response) {
+  // ---- Get public stories ---------------------------------------------
+  async getPublicStories(req: Request, res: Response): Promise<void> {
     try {
-      const { page = 1, limit = 10, language, tags } = req.query;
-      const skip = (Number(page) - 1) * Number(limit);
+      const page = Math.max(1, Number(req.query.page) || 1);
+      const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 10));
+      const skip = (page - 1) * limit;
+      const { language, tags } = req.query;
 
-      let query: any = { isPublic: true };
-
+      const query: any = { isPublic: true };
       if (language) {
         query.$or = [
           { originalLanguage: language },
-          { 'translations.language': language }
+          { 'translations.language': language },
         ];
       }
-
       if (tags) {
         const tagArray = Array.isArray(tags) ? tags : [tags];
         query.tags = { $in: tagArray };
       }
 
-      const stories = await Story.find(query)
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(Number(limit))
-        .populate('userId', 'name avatar');
-
-      const total = await Story.countDocuments(query);
+      const [stories, total] = await Promise.all([
+        Story.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit),
+        Story.countDocuments(query),
+      ]);
 
       res.json({
         success: true,
         data: {
           stories,
-          pagination: {
-            page: Number(page),
-            limit: Number(limit),
-            total,
-            pages: Math.ceil(total / Number(limit))
-          }
-        }
+          pagination: { page, limit, total, pages: Math.ceil(total / limit) },
+        },
       });
-
-    } catch (error) {
-      logger.error('Get public stories error:', error);
+    } catch (error: any) {
+      logger.error('getPublicStories error:', error);
       res.status(500).json({
         success: false,
-        message: 'Failed to fetch public stories'
+        error: { code: 'FETCH_FAILED', message: 'Failed to fetch public stories' },
       });
     }
   },
 
-  // Get single story
-  async getStory(req: Request, res: Response) {
+  // ---- Get single story -----------------------------------------------
+  async getStory(req: Request, res: Response): Promise<void> {
     try {
       const { id } = req.params;
       const userId = req.user?.id;
 
-      if (!mongoose.Types.ObjectId.isValid(id)) {
-        return res.status(400).json({
-          success: false,
-          message: 'Invalid story ID'
-        });
-      }
-
-      const story = await Story.findById(id).populate('userId', 'name avatar');
-
+      const story = await Story.findById(id);
       if (!story) {
-        return res.status(404).json({
+        res.status(404).json({
           success: false,
-          message: 'Story not found'
+          error: { code: 'NOT_FOUND', message: 'Story not found' },
         });
+        return;
       }
 
-      // Check if user has permission to view this story
       if (!story.isPublic && story.userId.toString() !== userId) {
-        return res.status(403).json({
+        res.status(403).json({
           success: false,
-          message: 'Access denied'
+          error: { code: 'FORBIDDEN', message: 'Access denied' },
         });
+        return;
       }
 
-      // Increment view count if viewing someone else's public story
       if (story.isPublic && story.userId.toString() !== userId) {
-        // Assuming the Story model has a method to increment views
-        await Story.findByIdAndUpdate(id, { $inc: { 'engagement.views': 1 } });
+        Story.findByIdAndUpdate(id, { $inc: { 'engagement.views': 1 } }).exec();
       }
 
-      res.json({
-        success: true,
-        data: story
-      });
-
-    } catch (error) {
-      logger.error('Get story error:', error);
+      res.json({ success: true, data: story });
+    } catch (error: any) {
+      logger.error('getStory error:', error);
       res.status(500).json({
         success: false,
-        message: 'Failed to fetch story'
+        error: { code: 'FETCH_FAILED', message: 'Failed to fetch story' },
       });
     }
   },
 
-  // Update story
-  async updateStory(req: Request, res: Response) {
+  // ---- Update story ---------------------------------------------------
+  async updateStory(req: Request, res: Response): Promise<void> {
     try {
       const { id } = req.params;
       const userId = req.user?.id;
-      const updates = req.body;
-
-      if (!mongoose.Types.ObjectId.isValid(id)) {
-        return res.status(400).json({
-          success: false,
-          message: 'Invalid story ID'
-        });
-      }
 
       const story = await Story.findById(id);
-
       if (!story) {
-        return res.status(404).json({
+        res.status(404).json({
           success: false,
-          message: 'Story not found'
+          error: { code: 'NOT_FOUND', message: 'Story not found' },
         });
+        return;
       }
 
-      // Check if user owns this story
       if (story.userId.toString() !== userId) {
-        return res.status(403).json({
+        res.status(403).json({
           success: false,
-          message: 'Access denied'
+          error: { code: 'FORBIDDEN', message: 'Access denied' },
         });
+        return;
       }
 
-      // Update allowed fields
-      const allowedUpdates = ['title', 'originalText', 'tags', 'isPublic', 'translations'];
+      const allowed = ['title', 'originalText', 'tags', 'isPublic', 'translations'];
       const updateData: any = {};
+      for (const field of allowed) {
+        if (req.body[field] !== undefined) updateData[field] = req.body[field];
+      }
 
-      allowedUpdates.forEach(field => {
-        if (updates[field] !== undefined) {
-          updateData[field] = updates[field];
-        }
+      const updated = await Story.findByIdAndUpdate(id, updateData, {
+        new: true,
+        runValidators: true,
       });
 
-      const updatedStory = await Story.findByIdAndUpdate(
-        id,
-        updateData,
-        { new: true, runValidators: true }
-      );
-
-      logger.info(`Story updated by user ${userId}: ${id}`);
-
-      res.json({
-        success: true,
-        data: updatedStory
-      });
-
-    } catch (error) {
-      logger.error('Update story error:', error);
+      logger.info(`Story updated: user=${userId}, id=${id}`);
+      res.json({ success: true, data: updated });
+    } catch (error: any) {
+      logger.error('updateStory error:', error);
       res.status(500).json({
         success: false,
-        message: error instanceof Error ? error.message : 'Failed to update story'
+        error: { code: 'UPDATE_FAILED', message: error.message ?? 'Failed to update story' },
       });
     }
   },
 
-  // Delete story
-  async deleteStory(req: Request, res: Response) {
+  // ---- Delete story ---------------------------------------------------
+  async deleteStory(req: Request, res: Response): Promise<void> {
     try {
       const { id } = req.params;
       const userId = req.user?.id;
 
-      if (!mongoose.Types.ObjectId.isValid(id)) {
-        return res.status(400).json({
-          success: false,
-          message: 'Invalid story ID'
-        });
-      }
-
       const story = await Story.findById(id);
-
       if (!story) {
-        return res.status(404).json({
+        res.status(404).json({
           success: false,
-          message: 'Story not found'
+          error: { code: 'NOT_FOUND', message: 'Story not found' },
         });
+        return;
       }
 
-      // Check if user owns this story
       if (story.userId.toString() !== userId) {
-        return res.status(403).json({
+        res.status(403).json({
           success: false,
-          message: 'Access denied'
+          error: { code: 'FORBIDDEN', message: 'Access denied' },
         });
+        return;
       }
 
       await Story.findByIdAndDelete(id);
+      logger.info(`Story deleted: user=${userId}, id=${id}`);
 
-      logger.info(`Story deleted by user ${userId}: ${id}`);
-
-      res.json({
-        success: true,
-        message: 'Story deleted successfully'
-      });
-
-    } catch (error) {
-      logger.error('Delete story error:', error);
+      res.json({ success: true, message: 'Story deleted successfully' });
+    } catch (error: any) {
+      logger.error('deleteStory error:', error);
       res.status(500).json({
         success: false,
-        message: 'Failed to delete story'
+        error: { code: 'DELETE_FAILED', message: 'Failed to delete story' },
       });
     }
   },
 
-  // Add/Update translation
-  async saveTranslation(req: Request, res: Response) {
+  // ---- Save translation -----------------------------------------------
+  async saveTranslation(req: Request, res: Response): Promise<void> {
     try {
       const { id } = req.params;
       const { translations } = req.body;
       const userId = req.user?.id;
 
-      if (!mongoose.Types.ObjectId.isValid(id)) {
-        return res.status(400).json({
-          success: false,
-          message: 'Invalid story ID'
-        });
-      }
-
       const story = await Story.findById(id);
-
       if (!story) {
-        return res.status(404).json({
+        res.status(404).json({
           success: false,
-          message: 'Story not found'
+          error: { code: 'NOT_FOUND', message: 'Story not found' },
         });
+        return;
       }
 
-      // Check if user owns this story
       if (story.userId.toString() !== userId) {
-        return res.status(403).json({
+        res.status(403).json({
           success: false,
-          message: 'Access denied'
+          error: { code: 'FORBIDDEN', message: 'Access denied' },
         });
+        return;
       }
 
-      // Add translations
-      if (Array.isArray(translations)) {
-        const updatedStory = await Story.findByIdAndUpdate(
-          id,
-          { $push: { translations: { $each: translations } } },
-          { new: true, runValidators: true }
-        );
-        
-        res.json({
-          success: true,
-          data: updatedStory
-        });
-      } else {
+      if (!Array.isArray(translations)) {
         res.status(400).json({
           success: false,
-          message: 'Translations must be an array'
+          error: { code: 'VALIDATION_ERROR', message: 'translations must be an array' },
         });
+        return;
       }
 
-    } catch (error) {
-      logger.error('Save translation error:', error);
+      const updated = await Story.findByIdAndUpdate(
+        id,
+        { $push: { translations: { $each: translations } } },
+        { new: true, runValidators: true }
+      );
+
+      res.json({ success: true, data: updated });
+    } catch (error: any) {
+      logger.error('saveTranslation error:', error);
       res.status(500).json({
         success: false,
-        message: 'Failed to save translation'
+        error: { code: 'SAVE_FAILED', message: 'Failed to save translation' },
       });
     }
   },
 
-  // Get supported languages
-  async getSupportedLanguages(req: Request, res: Response) {
+  // ---- Supported languages --------------------------------------------
+  async getSupportedLanguages(req: Request, res: Response): Promise<void> {
     try {
-      const languages = await getTranslationService().getSupportedLanguages();
-
-      res.json({
-        success: true,
-        data: languages
-      });
-
-    } catch (error) {
-      logger.error('Get supported languages error:', error);
-      res.status(500).json({
+      const { translationService } = getServicesForRequest(req);
+      const languages = await translationService.getSupportedLanguages();
+      res.json({ success: true, data: languages });
+    } catch (error: any) {
+      logger.error('getSupportedLanguages error:', error);
+      res.status(error.statusCode ?? 500).json({
         success: false,
-        message: 'Failed to fetch supported languages'
+        error: {
+          code: error.code ?? 'FETCH_FAILED',
+          message: error.message ?? 'Failed to fetch languages',
+        },
       });
     }
   },
 
-  // Get translation quota
-  async getTranslationQuota(req: Request, res: Response) {
+  // ---- Translation quota ----------------------------------------------
+  async getTranslationQuota(req: Request, res: Response): Promise<void> {
     try {
-      const quota = await getTranslationService().getTranslationQuota();
-
-      res.json({
-        success: true,
-        data: quota
-      });
-
-    } catch (error) {
-      logger.error('Get translation quota error:', error);
+      const { translationService } = getServicesForRequest(req);
+      const quota = await translationService.getTranslationQuota();
+      res.json({ success: true, data: quota });
+    } catch (error: any) {
+      logger.error('getTranslationQuota error:', error);
       res.status(500).json({
         success: false,
-        message: 'Failed to fetch translation quota'
+        error: { code: 'FETCH_FAILED', message: 'Failed to fetch quota' },
       });
     }
   },
 
-  // Search stories
-  async searchStories(req: Request, res: Response) {
+  // ---- Search stories -------------------------------------------------
+  async searchStories(req: Request, res: Response): Promise<void> {
     try {
-      const { q, languages, tags, page = 1, limit = 10 } = req.query;
-      
+      const { q, languages, tags, page: rawPage = 1, limit: rawLimit = 10 } = req.query;
+
       if (!q || typeof q !== 'string') {
-        return res.status(400).json({
+        res.status(400).json({
           success: false,
-          message: 'Search query is required'
+          error: { code: 'VALIDATION_ERROR', message: 'Search query q is required' },
         });
+        return;
       }
 
+      const page = Math.max(1, Number(rawPage));
+      const limit = Math.min(50, Math.max(1, Number(rawLimit)));
+      const skip = (page - 1) * limit;
       const searchRegex = new RegExp(q, 'i');
-      const skip = (Number(page) - 1) * Number(limit);
 
       let query: any = {
         isPublic: true,
         $or: [
           { title: searchRegex },
           { originalText: searchRegex },
-          { tags: { $in: [searchRegex] } }
-        ]
+          { tags: { $in: [searchRegex] } },
+        ],
       };
 
-      // Filter by languages
       if (languages) {
         const langArray = Array.isArray(languages) ? languages : [languages];
-        query.$and = [
-          query.$or ? { $or: query.$or } : {},
-          {
-            $or: [
-              { originalLanguage: { $in: langArray } },
-              { 'translations.language': { $in: langArray } }
-            ]
-          }
-        ];
+        query = {
+          ...query,
+          $and: [
+            { $or: query.$or },
+            { $or: [{ originalLanguage: { $in: langArray } }, { 'translations.language': { $in: langArray } }] },
+          ],
+        };
         delete query.$or;
       }
 
-      // Filter by tags
       if (tags) {
         const tagArray = Array.isArray(tags) ? tags : [tags];
         query.tags = { $in: tagArray };
       }
 
-      const stories = await Story.find(query)
-        .sort({ 
-          // Boost stories with more engagement
-          'engagement.views': -1,
-          'engagement.likes': -1,
-          createdAt: -1 
-        })
-        .skip(skip)
-        .limit(Number(limit))
-        .populate('userId', 'name avatar');
-
-      const total = await Story.countDocuments(query);
+      const [stories, total] = await Promise.all([
+        Story.find(query)
+          .sort({ 'engagement.views': -1, 'engagement.likes': -1, createdAt: -1 })
+          .skip(skip)
+          .limit(limit),
+        Story.countDocuments(query),
+      ]);
 
       res.json({
         success: true,
         data: {
           stories,
-          pagination: {
-            page: Number(page),
-            limit: Number(limit),
-            total,
-            pages: Math.ceil(total / Number(limit))
-          },
-          searchQuery: q
-        }
+          pagination: { page, limit, total, pages: Math.ceil(total / limit) },
+          searchQuery: q,
+        },
       });
-
-    } catch (error) {
-      logger.error('Search stories error:', error);
+    } catch (error: any) {
+      logger.error('searchStories error:', error);
       res.status(500).json({
         success: false,
-        message: 'Search failed'
+        error: { code: 'SEARCH_FAILED', message: 'Search failed' },
       });
     }
-  }
+  },
 };

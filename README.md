@@ -68,16 +68,25 @@ A modern full-stack web application that empowers craft enthusiasts and storytel
    ```env
    MONGODB_URI=your_mongodb_atlas_uri
    JWT_SECRET=your_jwt_secret
-   GOOGLE_CLOUD_PROJECT_ID=your_gcp_project_id
-   GOOGLE_CLOUD_KEY_FILE=./your-service-account-key.json
    PORT=3001
    NODE_ENV=development
    FRONTEND_URL=http://localhost:3000
+   # Context system (required for all /api/* routes except /api/health)
+   # Option A: configure contexts as a JSON map (recommended)
+   CONTEXTS_JSON={"default":{"googleProjectId":"your_gcp_project_id","googleKeyFile":"./your-service-account-key.json","defaultLanguage":"en"}}
+   # Option B: env pattern (CONTEXT_<ID>_<FIELD>)
+   # CONTEXT_DEFAULT_GOOGLE_PROJECT_ID=your_gcp_project_id
+   # CONTEXT_DEFAULT_GOOGLE_KEY_FILE=./your-service-account-key.json
+   # CONTEXT_DEFAULT_DEFAULT_LANGUAGE=en
    ```
 
    **Frontend (.env.local)**:
    ```env
-   REACT_APP_API_URL=http://localhost:3001
+   # Optional in development (frontend uses relative "/api" by default via CRA proxy)
+   # Required for production builds if the frontend is hosted separately.
+   REACT_APP_API_URL=http://localhost:3001/api
+   # Required: must match a backend contextId (e.g. "default")
+   REACT_APP_CONTEXT_ID=default
    ```
 
 4. **Google Cloud Setup**
@@ -133,7 +142,8 @@ artisan-ai/
 - `POST /api/auth/signup` - User registration
 - `POST /api/auth/login` - User login
 - `GET /api/auth/me` - Get user profile
-- `POST /api/storytelling/translate` - Translate text
+- `POST /api/translate` - Translate text (standalone)
+- `POST /api/storytelling/translate` - Translate text (authenticated, batch)
 - `POST /api/storytelling/speech-to-text` - Convert speech to text
 - `GET /api/storytelling/my-stories` - Get user stories
 

@@ -29,6 +29,7 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
   } = useSpeechToText();
 
   const [isPlaying, setIsPlaying] = useState(false);
+  const audioRef = React.useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
     if (transcriptionResult) {
@@ -36,8 +37,22 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
     }
   }, [transcriptionResult, onTranscription]);
 
+  useEffect(() => {
+    // Cleanup audio on unmount or URL change
+    return () => {
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current = null;
+      }
+    };
+  }, [recordingState.audioUrl]);
+
   const handleStartRecording = async () => {
     if (disabled) return;
+    if (audioRef.current) {
+      audioRef.current.pause();
+      setIsPlaying(false);
+    }
     await startRecording();
   };
 
@@ -51,12 +66,20 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
   const handlePlayPause = () => {
     if (!recordingState.audioUrl) return;
 
+    if (!audioRef.current) {
+      audioRef.current = new Audio(recordingState.audioUrl);
+      audioRef.current.onended = () => setIsPlaying(false);
+    }
+
     if (isPlaying) {
+      audioRef.current.pause();
       setIsPlaying(false);
-      // Pause audio playback logic here
     } else {
+      audioRef.current.play().catch(err => {
+        console.error('Audio playback failed:', err);
+        setIsPlaying(false);
+      });
       setIsPlaying(true);
-      // Start audio playback logic here
     }
   };
 
@@ -173,7 +196,14 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
           </button>
           
           <button
-            onClick={resetRecording}
+            onClick={() => {
+              if (audioRef.current) {
+                audioRef.current.pause();
+                audioRef.current = null;
+              }
+              setIsPlaying(false);
+              resetRecording();
+            }}
             className="flex items-center gap-2 px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-lg transition-colors"
           >
             <RotateCcw className="w-4 h-4" />

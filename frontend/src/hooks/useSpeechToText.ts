@@ -95,7 +95,7 @@ export const useSpeechToText = () => {
     }, 100);
   }, [recordingState.duration]);
 
-  const convertToText = useCallback(async (audioBlob: Blob, language: string = 'en') => {
+  const convertToText = useCallback(async (audioBlob: Blob, language: string) => {
     try {
       setError(null);
       setTranscriptionResult(null);

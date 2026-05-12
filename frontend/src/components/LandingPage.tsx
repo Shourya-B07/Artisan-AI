@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { LoginCredentials, SignupCredentials } from '../types/auth';
 import { 
@@ -17,6 +18,7 @@ import {
 
 const LandingPage: React.FC = () => {
   const { login, signup, authState } = useAuth();
+  const navigate = useNavigate();
   const [isLogin, setIsLogin] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -59,8 +61,9 @@ const LandingPage: React.FC = () => {
     try {
       await login(loginForm);
       setSuccess('Login successful! Redirecting...');
+      setTimeout(() => navigate('/artisan'), 1000);
     } catch (err: any) {
-      setError(err.message);
+      setError(err.message || 'Login failed. Please check your credentials.');
     } finally {
       setIsLoading(false);
     }
@@ -75,8 +78,9 @@ const LandingPage: React.FC = () => {
     try {
       await signup(signupForm);
       setSuccess('Account created successfully! Redirecting...');
+      setTimeout(() => navigate('/artisan'), 1000);
     } catch (err: any) {
-      setError(err.message);
+      setError(err.message || 'Signup failed. Please check your inputs.');
     } finally {
       setIsLoading(false);
     }

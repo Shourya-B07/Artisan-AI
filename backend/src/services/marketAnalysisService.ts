@@ -1,5 +1,8 @@
 // backend/src/services/marketAnalysisService.ts
-export interface MarketAnalysisResult {
+import { aiProvider } from './aiProvider';
+import { logger } from '../utils/logger';
+
+export interface MarketData {
   marketSize: string;
   competition: string;
   demand: string;
@@ -12,80 +15,137 @@ export interface MarketAnalysisResult {
   investmentNeeded: string;
 }
 
+export interface ExpansionPhase {
+  title: string;
+  duration: string;
+  actions: string[];
+  aiInsights?: string[];
+  marketingChannels?: string[];
+  aiGeneratedContacts?: any[];
+}
+
+export interface ExpansionPlan {
+  phase1: ExpansionPhase;
+  phase2: ExpansionPhase;
+  phase3: ExpansionPhase;
+}
+
+export interface MarketAnalysisResult {
+  marketData: MarketData;
+  expansionPlan: ExpansionPlan;
+}
+
 export class MarketAnalysisService {
   async analyzeMarket(
     sourceState: string,
     targetState: string,
     product: string
   ): Promise<MarketAnalysisResult> {
+    logger.info(`Generating full market analysis using AI for ${product} from ${sourceState} to ${targetState}`);
     
-    // Simulate AI processing delay
-    await new Promise(resolve => setTimeout(resolve, 3000));
+    try {
+      const prompt = `
+        You are an expert business analyst for Indian artisans and small businesses.
+        Analyze the market expansion for a business based in "${sourceState}" selling "${product}" and expanding to the market in "${targetState}".
+        
+        Provide the response strictly as a JSON object matching this structure:
+        {
+          "marketData": {
+            "marketSize": "e.g. ₹65L annually",
+            "competition": "e.g. Medium (12 active sellers)",
+            "demand": "e.g. High (78% year-on-year growth)",
+            "culturalFit": 85,
+            "pricePoint": "e.g. ₹2,500 - ₹8,500",
+            "seasonality": "e.g. Peak: Oct-Mar",
+            "localPartners": 34,
+            "distributionChannels": 12,
+            "marketEntry": "e.g. 6-8 weeks estimated",
+            "investmentNeeded": "e.g. ₹25,000 - ₹50,000"
+          },
+          "expansionPlan": {
+            "phase1": {
+              "title": "Phase title",
+              "duration": "e.g. 2-3 weeks",
+              "actions": ["action 1", "action 2", "action 3"]
+            },
+            "phase2": {
+              "title": "Phase title",
+              "duration": "e.g. 3-4 weeks",
+              "actions": ["action 1", "action 2"],
+              "aiInsights": ["insight 1", "insight 2"]
+            },
+            "phase3": {
+              "title": "Phase title",
+              "duration": "e.g. 4-6 weeks",
+              "actions": ["action 1", "action 2"],
+              "marketingChannels": ["channel 1", "channel 2"]
+            }
+          }
+        }
+        Only return valid JSON without Markdown blocks.
+      `;
+      
+      const text = await aiProvider.generateContent(prompt);
+      const cleanedText = text.replace(/```json/gi, '').replace(/```/g, '').trim();
+      
+      return JSON.parse(cleanedText) as MarketAnalysisResult;
+    } catch (error) {
+      logger.error('AI full market analysis failed, falling back to partial mock data:', error);
+    }
     
-    // Mock analysis results (replace with actual AI calls)
-    const analysisResults: MarketAnalysisResult = {
-      marketSize: this.calculateMarketSize(targetState, product),
-      competition: this.assessCompetition(targetState, product),
-      demand: this.analyzeDemand(targetState, product),
-      culturalFit: this.calculateCulturalFit(sourceState, targetState, product),
-      pricePoint: this.recommendPricing(targetState, product),
-      seasonality: this.getSeasonality(targetState, product),
-      localPartners: Math.floor(Math.random() * 50) + 20,
-      distributionChannels: Math.floor(Math.random() * 15) + 5,
-      marketEntry: this.calculateEntryTime(targetState),
-      investmentNeeded: this.calculateInvestment(targetState, product)
+    // MOCK DATA FALLBACK
+    return this.getMockData(sourceState, targetState, product);
+  }
+
+  private getMockData(sourceState: string, targetState: string, product: string): MarketAnalysisResult {
+    return {
+      marketData: {
+        marketSize: '₹45L annually',
+        competition: 'Medium (15 active sellers)',
+        demand: 'High (25% growth)',
+        culturalFit: 80,
+        pricePoint: '₹2,500 - ₹7,500',
+        seasonality: 'Peak: Oct-Feb',
+        localPartners: 25,
+        distributionChannels: 8,
+        marketEntry: '8-10 weeks estimated',
+        investmentNeeded: '₹40,000 - ₹1L'
+      },
+      expansionPlan: {
+        phase1: {
+          title: 'Market Research & Local Partnerships',
+          duration: '2-3 weeks',
+          actions: [
+            `Connect with local boutique owners in ${targetState}`,
+            'Partner with wedding planners in the region',
+            'Establish relationships with textile retailers'
+          ]
+        },
+        phase2: {
+          title: 'Cultural Adaptation & Localization',
+          duration: '3-4 weeks',
+          actions: [
+            `Adapt ${product} styles for ${targetState} preferences`,
+            'Create regional fusion designs'
+          ],
+          aiInsights: [
+            'Local preference for vibrant colours',
+            'Demand for gift-oriented packaging'
+          ]
+        },
+        phase3: {
+          title: 'Marketing & Brand Launch',
+          duration: '4-6 weeks',
+          actions: [
+            'Launch digital heritage campaign',
+            'Participate in regional craft fairs'
+          ],
+          marketingChannels: [
+            'WhatsApp Business',
+            'Instagram Local Targetting'
+          ]
+        }
+      }
     };
-    
-    return analysisResults;
-  }
-
-  private calculateMarketSize(targetState: string, product: string): string {
-    const baseSizes = ['₹25L', '₹45L', '₹65L', '₹85L', '₹1.2Cr'];
-    return baseSizes[Math.floor(Math.random() * baseSizes.length)] + ' annually';
-  }
-
-  private assessCompetition(targetState: string, product: string): string {
-    const levels = ['Low (5 active sellers)', 'Medium (12 active sellers)', 'High (25 active sellers)'];
-    return levels[Math.floor(Math.random() * levels.length)];
-  }
-
-  private analyzeDemand(targetState: string, product: string): string {
-    const demands = [
-      'High (78% year-on-year growth)',
-      'Medium (45% year-on-year growth)',
-      'Growing (23% year-on-year growth)'
-    ];
-    return demands[Math.floor(Math.random() * demands.length)];
-  }
-
-  private calculateCulturalFit(sourceState: string, targetState: string, product: string): number {
-    // Simple algorithm for cultural fit (replace with actual AI)
-    const baseScore = 70;
-    const randomVariation = Math.floor(Math.random() * 25);
-    return Math.min(95, baseScore + randomVariation);
-  }
-
-  private recommendPricing(targetState: string, product: string): string {
-    const ranges = ['₹1,500 - ₹5,000', '₹2,500 - ₹8,500', '₹4,000 - ₹12,000'];
-    return ranges[Math.floor(Math.random() * ranges.length)];
-  }
-
-  private getSeasonality(targetState: string, product: string): string {
-    const seasons = [
-      'Peak: Oct-Mar (Wedding season)',
-      'Peak: Apr-Jun (Summer festivals)',
-      'Peak: Aug-Oct (Festival season)'
-    ];
-    return seasons[Math.floor(Math.random() * seasons.length)];
-  }
-
-  private calculateEntryTime(targetState: string): string {
-    const times = ['4-6 weeks estimated', '6-8 weeks estimated', '8-10 weeks estimated'];
-    return times[Math.floor(Math.random() * times.length)];
-  }
-
-  private calculateInvestment(targetState: string, product: string): string {
-    const investments = ['₹15,000 - ₹30,000', '₹25,000 - ₹50,000', '₹35,000 - ₹70,000'];
-    return investments[Math.floor(Math.random() * investments.length)];
   }
 }

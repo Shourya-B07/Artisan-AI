@@ -68,8 +68,7 @@ const StorySchema = new Schema<IStory>(
     },
     originalLanguage: {
       type: String,
-      required: true,
-      default: 'en'
+      required: true
     },
     translations: [TranslationSchema],
     audioUrl: {
