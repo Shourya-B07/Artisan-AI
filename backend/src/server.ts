@@ -170,15 +170,27 @@ app.use(
 // ---------------------------------------------------------------------------
 // Static Files & Client-side Routing
 // ---------------------------------------------------------------------------
+console.log(`[Deployment] Mode: ${process.env.NODE_ENV}`);
+
 if (process.env.NODE_ENV === 'production') {
-  // Serve static files from the frontend build directory
   const buildPath = path.join(__dirname, '../../frontend/build');
+  console.log(`[Deployment] Serving static files from: ${buildPath}`);
+  
+  const fs = require('fs');
+  if (!fs.existsSync(buildPath)) {
+    console.error(`[Deployment] ERROR: Frontend build directory NOT FOUND at ${buildPath}`);
+  }
+
   app.use(express.static(buildPath));
 
-  // Handle all other routes by serving index.html (client-side routing)
   app.get('*', (req, res) => {
     if (!req.path.startsWith('/api')) {
-      res.sendFile(path.join(buildPath, 'index.html'));
+      const indexPath = path.join(buildPath, 'index.html');
+      if (fs.existsSync(indexPath)) {
+        res.sendFile(indexPath);
+      } else {
+        res.status(404).send('Frontend index.html not found. Deployment configuration error.');
+      }
     } else {
       res.status(404).json({
         success: false,
