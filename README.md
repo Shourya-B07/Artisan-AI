@@ -2,11 +2,6 @@
 
 A modern full-stack web application that empowers craft enthusiasts and storytellers to create, translate, and share their stories using cutting-edge AI technology. Built with React, Node.js, and Google Cloud AI services.
 
-## 🔗 Live Demo
-
-- **Frontend**: [https://artisanai-omega.vercel.app](https://artisanai-omega.vercel.app)
-- **Backend API**: [https://artisanai-production.up.railway.app](https://artisanai-production.up.railway.app)
-
 ## ✨ Features
 
 - **🎤 Voice-to-Text**: Convert speech to text using Google Cloud Speech-to-Text
